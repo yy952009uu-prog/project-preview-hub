@@ -3,10 +3,11 @@ import { RecitationTrainer } from "@/quran/components/recitation-trainer";
 import { loadHifzReminders, saveHifzReminders, type HifzReminders } from "@/quran/lib/reminders";
 import { toast } from "sonner";
 import { Link } from "@/quran/wouter-shim";
-import { ChevronRight, Eye, EyeOff, Flame, Headphones, RotateCcw, Play, Pause, Bell, Mic, Repeat } from "lucide-react";
+import { BookOpen, ChevronRight, Eye, EyeOff, Flame, Headphones, RotateCcw, Play, Pause, Bell, Mic, Repeat } from "lucide-react";
+import { BetaNotice } from "@/quran/components/beta-notice";
 import { useLanguage } from "@/quran/components/language-provider";
 import { useSurahList } from "@/quran/hooks/useSurahList";
-import { advancePlan, currentStreak, dayKey, dueSegments, newSegment, reviewSegment, todaysWird, type HifzPlan, type HifzSegment } from "@/quran/lib/hifz";
+import { advancePlan, currentStreak, dayKey, memorizedAyahCount, newSegment, reviewSegment, todaysReview, todaysWird, type HifzPlan, type HifzSegment, type ReviewGrade } from "@/quran/lib/hifz";
 import { bumpStats, getHifz, getStats, saveHifz, type HifzState, type PersonalStats } from "@/quran/lib/personal-store";
 
 const ayahCache = new Map<number, Promise<{ numberInSurah: number; text: string }[]>>();
@@ -92,9 +93,15 @@ function Stepper({ value, onChange, min = 1, max = 50 }: { value: number; onChan
 }
 
 function TrainerLoader({ surah, from, to }: { surah: number; from: number; to: number }) {
-  const [ayahs, setAyahs] = useState<{ numberInSurah: number; text: string }[]>([]);
-  useEffect(() => { void loadAyahs(surah).then((all) => setAyahs(all.filter((a) => a.numberInSurah >= from && a.numberInSurah <= to))); }, [surah, from, to]);
-  return ayahs.length ? <RecitationTrainer ayahs={ayahs} /> : null;
+  const { t: tr } = useLanguage();
+  const [ayahs, setAyahs] = useState<{ numberInSurah: number; text: string }[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    void loadAyahs(surah).then((all) => { if (live) setAyahs(all.filter((a) => a.numberInSurah >= from && a.numberInSurah <= to)); });
+    return () => { live = false; };
+  }, [surah, from, to]);
+  if (!ayahs) return null;
+  return ayahs.length ? <RecitationTrainer ayahs={ayahs} /> : <p role="alert" className="font-sans text-sm text-foreground">{tr("تعذّر تحميل الآيات. حاول مرة أخرى.")}</p>;
 }
 
 export default function Hifz() {
@@ -105,7 +112,8 @@ export default function Hifz() {
   const [tab, setTab] = useState<"memorize" | "review" | "practice">("memorize");
   const [hidden, setHidden] = useState(false);
   const [openReview, setOpenReview] = useState<string | null>(null);
-  const [draft, setDraft] = useState<HifzPlan>({ surah: 114, nextAyah: 1, ayahsPerDay: 5, direction: "backward", reviewPerDay: 3 });
+  const [early, setEarly] = useState<string[]>([]);
+  const [draft, setDraft] = useState<HifzPlan>({ surah: 114, nextAyah: 1, ayahsPerDay: 5, direction: "backward" });
   const [stopAt, setStopAt] = useState<number | null>(null);
   const [rem, setRem] = useState<HifzReminders>({ memorizeEnabled: false, memorizeTime: "06:00", reviewEnabled: false, reviewTime: "20:00" });
   const [practice, setPractice] = useState<{ surah: number; from: number; to: number } | null>(null);
@@ -119,10 +127,12 @@ export default function Hifz() {
   const plan = state.plan;
   const wird = plan && lengthOf(plan.surah) ? todaysWird(plan, lengthOf(plan.surah)) : null;
   const doneToday = state.segments.some((s) => s.memorizedOn === today);
-  const allDue = dueSegments(state.segments, today);
   const reviewLimit = plan?.reviewPerDay ?? 3;
-  const due = allDue.slice(0, reviewLimit);
-  const memorizedAyahs = state.segments.reduce((sum, s) => sum + (s.to - s.from + 1), 0);
+  const { due, waiting, done: reviewedToday } = todaysReview(state.segments, today, reviewLimit);
+  // Portions the reader chose to review before their date, shown after today's due ones.
+  const reviewing = [...due, ...state.segments.filter((s) => early.includes(s.id) && !due.some((d) => d.id === s.id))];
+  const later = state.segments.filter((s) => !reviewing.some((r) => r.id === s.id)).sort((a, b) => a.nextReview.localeCompare(b.nextReview));
+  const memorizedAyahs = memorizedAyahCount(state.segments);
   const streak = currentStreak(state.committedDays, today);
   const setPlan = (p: Partial<HifzPlan>) => plan && update({ ...state, plan: { ...plan, ...p } });
   useEffect(() => setStopAt(null), [wird?.surah, wird?.from, wird?.to]);
@@ -132,37 +142,199 @@ export default function Hifz() {
     const to = stopAt ?? wird.to;
     const next = advancePlan(plan, to, lengthOf(plan.surah));
     update({ plan: next, segments: [...state.segments, newSegment(wird.surah, wird.from, to, today)], committedDays: commit(state) });
+    setHidden(false);
     toast.success(tr("أحسنت! تم حفظ تقدمك وستكمل من حيث توقفت."));
   }
-  function review(segment: HifzSegment, remembered: boolean) {
+  function review(segment: HifzSegment, grade: ReviewGrade) {
     bumpStats({ reviews: 1 });
     setOpenReview(null);
-    update({ ...state, segments: state.segments.map((s) => (s.id === segment.id ? reviewSegment(s, today, remembered) : s)), committedDays: commit(state) });
+    setEarly((ids) => ids.filter((id) => id !== segment.id));
+    update({ ...state, segments: state.segments.map((s) => (s.id === segment.id ? reviewSegment(s, today, grade) : s)), committedDays: commit(state) });
   }
   async function saveRem(next: HifzReminders) {
     setRem(next);
     const ok = await saveHifzReminders(next);
     if (!ok && (next.memorizeEnabled || next.reviewEnabled)) toast(tr("التذكيرات تعمل في تطبيق الهاتف بعد السماح بالإشعارات."));
   }
-  const openPractice = (r: { surah: number; from: number; to: number }) => { setPractice(r); setTab("practice"); };
+  const openPractice = (r: { surah: number; from: number; to: number }) => { setPractice({ surah: r.surah, from: r.from, to: r.to }); setTab("practice"); };
+  const changePlan = () => { if (plan) { setDraft(plan); update({ ...state, plan: null }); } };
 
   const card = "rounded-2xl border border-border bg-card p-4 space-y-3";
+  const field = "w-full rounded-xl border border-border bg-background px-3 py-2";
+  const taskRow = "grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-xl bg-muted/50 px-3 py-2.5 text-start text-sm";
   const pct = Math.min(100, (memorizedAyahs / 6236) * 100);
   const tabBtn = (id: typeof tab, label: string, badge?: number) => (
-    <button onClick={() => setTab(id)} className={`flex-1 rounded-xl py-2.5 font-sans text-sm font-semibold transition ${tab === id ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}>
+    <button onClick={() => setTab(id)} aria-pressed={tab === id} className={`flex-1 rounded-xl py-2.5 font-sans text-sm font-semibold transition ${tab === id ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}>
       {tr(label)}{badge ? ` (${badge})` : ""}</button>
   );
   return (
-    <div className="mx-auto max-w-2xl space-y-5 pb-10 pt-2" dir={dir}>
+    <div className="mx-auto max-w-2xl space-y-4 pb-10 pt-2" dir={dir}>
       <div className="flex items-center gap-3">
         <Link href="/" className="text-muted-foreground hover:text-primary"><ChevronRight className="h-6 w-6" /></Link>
-        <div>
+        <div className="min-w-0 flex-1">
           <h1 className="font-serif text-3xl font-bold text-primary">{tr("خطة الحفظ والمراجعة")}</h1>
           <p className="font-sans text-sm text-muted-foreground">{tr("ورد يومي وخطة حفظ")}</p>
         </div>
+        <div className="flex shrink-0 items-center gap-1 rounded-full border border-border bg-card px-3 py-1.5 font-sans text-sm font-bold" title={tr("أيام متتالية")}>
+          <Flame className="h-4 w-4 text-accent" />{streak}<span className="sr-only">{tr("أيام متتالية")}</span>
+        </div>
       </div>
 
-      {/* simple stats, kept on this phone only */}
+      {/* what is left for today, each row opens its tab */}
+      <section className={`${card} font-sans`} aria-label={tr("مهام اليوم")}>
+        <h2 className="font-serif text-lg text-primary">{tr("مهام اليوم")}</h2>
+        <button onClick={() => setTab("memorize")} className={taskRow} data-testid="task-memorize">
+          <span className="flex min-w-0 items-center gap-2"><BookOpen className="h-4 w-4 shrink-0 text-accent" />
+            <span className="truncate">{wird ? `${tr("ورد الحفظ")}: ${nameOf(wird.surah)} (${wird.from}–${wird.to})` : tr("ابدأ خطة الحفظ")}</span></span>
+          <span className={`text-xs font-semibold ${doneToday ? "text-emerald-700" : "text-muted-foreground"}`}>{doneToday ? tr("تم ✓") : tr("لم يُنجز بعد")}</span>
+        </button>
+        <button onClick={() => setTab("review")} className={taskRow} data-testid="task-review">
+          <span className="flex min-w-0 items-center gap-2"><RotateCcw className="h-4 w-4 shrink-0 text-accent" /><span className="truncate">{tr("ورد المراجعة")}</span></span>
+          <span className={`text-xs font-semibold ${due.length ? "text-muted-foreground" : "text-emerald-700"}`}>
+            {due.length ? tr("{0} مقطع بانتظارك", due.length) : reviewedToday ? tr("تم ✓") : tr("لا مراجعة اليوم")}</span>
+        </button>
+      </section>
+
+      <div className="flex gap-1 rounded-2xl border border-border bg-card p-1">
+        {tabBtn("memorize", "الحفظ")}{tabBtn("review", "المراجعة", due.length)}{tabBtn("practice", "تجربة القراءة")}
+      </div>
+
+      {tab === "memorize" && (!plan ? (
+        <section className={card}>
+          <h2 className="font-serif text-xl text-primary">{state.segments.length ? tr("أكملت الخطة، ابدأ خطة جديدة") : tr("ابدأ خطة الحفظ")}</h2>
+          <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-3 font-sans text-sm">
+            <label className="block space-y-1"><span className="text-muted-foreground">{tr("ابدأ من سورة")}</span>
+              <select value={draft.surah} onChange={(e) => setDraft({ ...draft, surah: Number(e.target.value), nextAyah: 1 })} className={field} data-testid="select-hifz-surah">
+                {surahs.map((s) => <option key={s.number} value={s.number}>{s.number}. {s.name}</option>)}
+              </select></label>
+            <label className="block space-y-1"><span className="text-muted-foreground">{tr("ابدأ من الآية")}</span>
+              <input type="number" inputMode="numeric" min={1} max={lengthOf(draft.surah) || 286} value={draft.nextAyah}
+                onChange={(e) => setDraft({ ...draft, nextAyah: Math.min(lengthOf(draft.surah) || 286, Math.max(1, Number(e.target.value) || 1)) })} className={field} /></label>
+          </div>
+          <div className="flex items-center justify-between gap-3 rounded-xl bg-muted/50 px-3 py-2 font-sans text-sm">
+            <span className="text-muted-foreground">{tr("آيات الحفظ يومياً")}</span><Stepper value={draft.ayahsPerDay} onChange={(n) => setDraft({ ...draft, ayahsPerDay: n })} />
+          </div>
+          <label className="block space-y-1 font-sans text-sm"><span className="text-muted-foreground">{tr("الاتجاه بعد السورة")}</span>
+            <select value={draft.direction} onChange={(e) => setDraft({ ...draft, direction: e.target.value as HifzPlan["direction"] })} className={field}>
+              <option value="backward">{tr("السورة السابقة (من جزء عم)")}</option>
+              <option value="forward">{tr("السورة التالية")}</option>
+            </select></label>
+          <button onClick={() => update({ ...state, plan: draft })} className="w-full rounded-xl bg-primary py-3 font-sans font-semibold text-primary-foreground" data-testid="button-start-plan">{tr("ابدأ الخطة")}</button>
+        </section>
+      ) : wird && (
+        <section className={card}>
+          <h2 className="font-serif text-xl text-primary">{tr("ورد الحفظ")}: {nameOf(wird.surah)} ({wird.from}–{wird.to})</h2>
+          {doneToday
+            ? <p className="rounded-xl bg-emerald-50 px-3 py-2 font-sans text-sm text-emerald-700">{tr("أتممت ورد اليوم ✓")}</p>
+            : <p className="font-sans text-xs leading-6 text-muted-foreground">{tr("استمع للآيات وكررها، ثم أخفِها وسمّع من حفظك، ثم سجّل ما حفظته.")}</p>}
+          <AyahPlayer surah={wird.surah} from={wird.from} to={wird.to} />
+          <div className="grid grid-cols-2 gap-2 font-sans text-sm">
+            <button onClick={() => setHidden((h) => !h)} className="flex items-center justify-center gap-1.5 rounded-xl border border-border px-2 py-2.5" data-testid="button-hide-ayahs">
+              {hidden ? <Eye className="h-4 w-4 shrink-0" /> : <EyeOff className="h-4 w-4 shrink-0" />}{hidden ? tr("إظهار الآيات") : tr("إخفاء الآيات للاختبار")}
+            </button>
+            <button onClick={() => openPractice(wird)} className="flex items-center justify-center gap-1.5 rounded-xl border border-primary px-2 py-2.5 text-primary"><Mic className="h-4 w-4 shrink-0" />{tr("سمّع الورد بصوتك")}</button>
+          </div>
+          {hidden && <p className="font-sans text-xs text-muted-foreground">{tr("سمّع الآية ثم اضغط عليها لتتأكد.")}</p>}
+          <AyahBlock surah={wird.surah} from={wird.from} to={wird.to} hidden={hidden} />
+          <div className="space-y-3 border-t border-border pt-3">
+            <label className="flex items-center justify-between gap-2 font-sans text-sm">
+              <span className="text-muted-foreground">{tr("حفظت حتى الآية")}</span>
+              <select value={stopAt ?? wird.to} onChange={(e) => setStopAt(Number(e.target.value))} className="rounded-xl border border-border bg-background px-2 py-1.5">
+                {Array.from({ length: wird.to - wird.from + 1 }, (_, i) => wird.from + i).map((n) => <option key={n} value={n}>{n}</option>)}
+              </select>
+            </label>
+            <button onClick={finishWird} className="w-full rounded-xl bg-primary py-3 font-sans font-semibold text-primary-foreground" data-testid="button-finish-wird">
+              {doneToday ? tr("حفظت مقداراً إضافياً") : tr("حفظت ورد اليوم")}</button>
+          </div>
+          <details className="rounded-xl border border-border px-3 py-2 font-sans text-sm">
+            <summary className="cursor-pointer text-muted-foreground">{tr("إعدادات الخطة")}</summary>
+            <div className="mt-3 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted-foreground">{tr("عدد آيات الورد")}</span>
+                <Stepper value={plan.ayahsPerDay} onChange={(n) => setPlan({ ayahsPerDay: n })} />
+              </div>
+              <button onClick={changePlan} className="text-xs text-muted-foreground underline">{tr("تغيير الخطة")}</button>
+            </div>
+          </details>
+        </section>
+      ))}
+
+      {tab === "review" && (
+        <section className={card}>
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+            <div className="min-w-0">
+              <h2 className="font-serif text-xl text-primary">{tr("ورد المراجعة")}</h2>
+              {state.segments.length > 0 && <p className="font-sans text-xs text-muted-foreground">{tr("راجعت اليوم {0} من {1}", reviewedToday, Math.max(reviewLimit, reviewedToday))}</p>}
+            </div>
+            {plan && <div className="flex items-center gap-2 font-sans text-xs text-muted-foreground">{tr("مقاطع يومياً")}<Stepper value={reviewLimit} max={20} onChange={(n) => setPlan({ reviewPerDay: n })} /></div>}
+          </div>
+          {reviewing.length === 0 && <p className="font-sans text-sm text-muted-foreground">{state.segments.length ? tr("لا توجد مراجعة مستحقة اليوم. أحسنت!") : tr("ستظهر هنا المقاطع التي حفظتها لمراجعتها تلقائياً.")}</p>}
+          {reviewing.map((s) => (
+            <div key={s.id} className="space-y-2 rounded-xl border border-border p-3">
+              <button onClick={() => setOpenReview(openReview === s.id ? null : s.id)} aria-expanded={openReview === s.id} className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 text-start font-sans text-sm">
+                <span className="truncate font-semibold text-foreground">{nameOf(s.surah)} ({s.from}–{s.to})</span>
+                <span className="text-xs text-muted-foreground">{tr("حُفظ في")} {s.memorizedOn}</span>
+              </button>
+              {openReview === s.id && (
+                <>
+                  <AyahBlock surah={s.surah} from={s.from} to={s.to} hidden />
+                  <AyahPlayer surah={s.surah} from={s.from} to={s.to} />
+                  <button onClick={() => openPractice(s)} className="flex w-full items-center justify-center gap-2 rounded-xl border border-primary py-2 font-sans text-sm text-primary"><Mic className="h-4 w-4" />{tr("سمّع المقطع بصوتك")}</button>
+                  <div className="grid grid-cols-3 gap-2 font-sans text-xs">
+                    <button onClick={() => review(s, "good")} className="rounded-xl bg-primary px-1 py-2.5 text-primary-foreground" data-testid="review-good">{tr("راجعته جيداً")}</button>
+                    <button onClick={() => review(s, "hesitant")} className="rounded-xl border border-primary px-1 py-2.5 text-primary" data-testid="review-hesitant">{tr("راجعته بتردد")}</button>
+                    <button onClick={() => review(s, "weak")} className="rounded-xl border border-border px-1 py-2.5" data-testid="review-weak">{tr("أحتاج مراجعة")}</button>
+                  </div>
+                  <p className="font-sans text-[11px] leading-5 text-muted-foreground">{tr("جيداً: يعود بعد فترة أطول · بتردد: يعود بعد الفترة نفسها · أحتاج مراجعة: يعود غداً.")}</p>
+                </>
+              )}
+            </div>
+          ))}
+          {waiting > 0 && <p className="font-sans text-xs text-muted-foreground">{tr("بقي {0} مقطعاً لأيام قادمة", waiting)}</p>}
+          {later.length > 0 && (
+            <details className="rounded-xl border border-border px-3 py-2 font-sans text-sm">
+              <summary className="cursor-pointer text-muted-foreground">{tr("المحفوظ كله")}: {state.segments.length} {tr("مقطع")}</summary>
+              <ul className="mt-2 divide-y divide-border">
+                {later.map((s) => (
+                  <li key={s.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-2">
+                    <span className="min-w-0"><span className="block truncate font-semibold">{nameOf(s.surah)} ({s.from}–{s.to})</span>
+                      <span className="block text-xs text-muted-foreground">{tr("المراجعة القادمة")}: {s.nextReview}</span></span>
+                    <button onClick={() => { setEarly((ids) => [...ids, s.id]); setOpenReview(s.id); }} className="rounded-full border border-border px-3 py-1.5 text-xs">{tr("راجع الآن")}</button>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+          {state.segments.length > 0 && <p className="font-sans text-xs text-muted-foreground">{tr("المقاطع تعود بعد ١ ثم ٣ ثم ٧ ثم ١٤ ثم ٣٠ يوماً.")}</p>}
+        </section>
+      )}
+
+      {tab === "practice" && (
+        <section className={card}>
+          <BetaNotice />
+          <h2 className="font-serif text-xl text-primary">{tr("تجربة القراءة")}</h2>
+          <p className="font-sans text-xs text-muted-foreground">{tr("اختر المقطع ثم اضغط ابدأ القراءة واقرأ بصوتك؛ تتلون الكلمات حسب قراءتك.")}</p>
+          {(() => {
+            const r = practice ?? wird ?? { surah: 1, from: 1, to: 7 };
+            const len = lengthOf(r.surah) || r.to;
+            return (
+              <>
+                <div className="grid grid-cols-2 gap-2 font-sans text-sm">
+                  <select value={r.surah} onChange={(e) => { const n = Number(e.target.value); setPractice({ surah: n, from: 1, to: Math.min(lengthOf(n) || 5, 5) }); }} className="col-span-2 rounded-xl border border-border bg-background px-2 py-2">
+                    {surahs.map((s) => <option key={s.number} value={s.number}>{s.number}. {s.name}</option>)}
+                  </select>
+                  <label className="text-xs text-muted-foreground">{tr("من آية")}
+                    <input type="number" inputMode="numeric" min={1} max={len} value={r.from} onChange={(e) => { const f = Math.min(len, Math.max(1, Number(e.target.value) || 1)); setPractice({ surah: r.surah, from: f, to: Math.min(len, Math.max(f, r.to)) }); }} className="w-full rounded-xl border border-border bg-background px-2 py-1.5 text-sm text-foreground" /></label>
+                  <label className="text-xs text-muted-foreground">{tr("إلى آية")}
+                    <input type="number" inputMode="numeric" min={r.from} max={len} value={r.to} onChange={(e) => setPractice({ surah: r.surah, from: r.from, to: Math.min(len, Math.max(r.from, Number(e.target.value) || r.from)) })} className="w-full rounded-xl border border-border bg-background px-2 py-1.5 text-sm text-foreground" /></label>
+                </div>
+                <TrainerLoader key={`${r.surah}:${r.from}-${r.to}`} surah={r.surah} from={r.from} to={r.to} />
+              </>
+            );
+          })()}
+        </section>
+      )}
+
       <section className={`${card} font-sans`} aria-label={tr("إحصاءاتي")}>
         <div className="flex items-end justify-between">
           <div><p className="text-xs text-muted-foreground">{tr("المحفوظ من القرآن")}</p><p className="text-2xl font-bold text-primary">{memorizedAyahs} <span className="text-sm font-normal">{tr("آية")}</span></p></div>
@@ -175,117 +347,6 @@ export default function Hifz() {
           <div className="rounded-xl bg-muted/50 p-2"><Headphones className="mx-auto h-4 w-4 text-accent" /><p className="font-bold">{Math.round(stats.listenSeconds / 60)}</p><p className="text-[11px] text-muted-foreground">{tr("دقيقة استماع")}</p></div>
         </div>
       </section>
-
-      <div className="flex gap-1 rounded-2xl border border-border bg-card p-1">
-        {tabBtn("memorize", "الحفظ")}{tabBtn("review", "المراجعة", allDue.length)}{tabBtn("practice", "تجربة القراءة")}
-      </div>
-
-      {tab === "memorize" && (!plan ? (
-        <section className={card}>
-          <h2 className="font-serif text-xl text-primary">{state.segments.length ? tr("أكملت الخطة، ابدأ خطة جديدة") : tr("ابدأ خطة الحفظ")}</h2>
-          <label className="block space-y-1 font-sans text-sm"><span className="text-muted-foreground">{tr("ابدأ من سورة")}</span>
-            <select value={draft.surah} onChange={(e) => setDraft({ ...draft, surah: Number(e.target.value), nextAyah: 1 })} className="w-full rounded-xl border border-border bg-background px-3 py-2" data-testid="select-hifz-surah">
-              {surahs.map((s) => <option key={s.number} value={s.number}>{s.number}. {s.name}</option>)}
-            </select></label>
-          <label className="block space-y-1 font-sans text-sm"><span className="text-muted-foreground">{tr("ابدأ من الآية")}</span>
-            <input type="number" min={1} max={lengthOf(draft.surah) || 286} value={draft.nextAyah} onChange={(e) => setDraft({ ...draft, nextAyah: Math.max(1, Number(e.target.value) || 1) })} className="w-full rounded-xl border border-border bg-background px-3 py-2" /></label>
-          <div className="grid grid-cols-2 gap-3 font-sans text-sm">
-            <div className="space-y-1"><span className="text-muted-foreground">{tr("آيات الحفظ يومياً")}</span><Stepper value={draft.ayahsPerDay} onChange={(n) => setDraft({ ...draft, ayahsPerDay: n })} /></div>
-            <div className="space-y-1"><span className="text-muted-foreground">{tr("مقاطع المراجعة يومياً")}</span><Stepper value={draft.reviewPerDay ?? 3} max={20} onChange={(n) => setDraft({ ...draft, reviewPerDay: n })} /></div>
-          </div>
-          <label className="block space-y-1 font-sans text-sm"><span className="text-muted-foreground">{tr("الاتجاه بعد السورة")}</span>
-            <select value={draft.direction} onChange={(e) => setDraft({ ...draft, direction: e.target.value as HifzPlan["direction"] })} className="w-full rounded-xl border border-border bg-background px-3 py-2">
-              <option value="backward">{tr("السورة السابقة (من جزء عم)")}</option>
-              <option value="forward">{tr("السورة التالية")}</option>
-            </select></label>
-          <button onClick={() => update({ ...state, plan: draft })} className="w-full rounded-xl bg-primary py-3 font-sans font-semibold text-primary-foreground" data-testid="button-start-plan">{tr("ابدأ الخطة")}</button>
-        </section>
-      ) : wird && (
-        <section className={card}>
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-serif text-xl text-primary">{tr("ورد الحفظ")}: {nameOf(wird.surah)} ({wird.from}–{wird.to})</h2>
-            <button onClick={() => setHidden((h) => !h)} className="flex shrink-0 items-center gap-1 rounded-full border border-border px-3 py-1.5 font-sans text-xs" data-testid="button-hide-ayahs">
-              {hidden ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}{hidden ? tr("إظهار الآيات") : tr("إخفاء الآيات للاختبار")}
-            </button>
-          </div>
-          <div className="flex items-center justify-between rounded-xl bg-muted/50 p-2 font-sans text-sm">
-            <span className="text-muted-foreground">{tr("عدد آيات الورد")}</span>
-            <Stepper value={plan.ayahsPerDay} onChange={(n) => setPlan({ ayahsPerDay: n })} />
-          </div>
-          {hidden && <p className="font-sans text-xs text-muted-foreground">{tr("سمّع الآية ثم اضغط عليها لتتأكد.")}</p>}
-          <AyahBlock surah={wird.surah} from={wird.from} to={wird.to} hidden={hidden} />
-          <AyahPlayer surah={wird.surah} from={wird.from} to={wird.to} />
-          <button onClick={() => openPractice(wird)} className="flex w-full items-center justify-center gap-2 rounded-xl border border-primary py-2.5 font-sans text-sm text-primary"><Mic className="h-4 w-4" />{tr("سمّع الورد بصوتك")}</button>
-          <label className="flex items-center justify-between gap-2 font-sans text-sm">
-            <span className="text-muted-foreground">{tr("حفظت حتى الآية")}</span>
-            <select value={stopAt ?? wird.to} onChange={(e) => setStopAt(Number(e.target.value))} className="rounded-xl border border-border bg-background px-2 py-1.5">
-              {Array.from({ length: wird.to - wird.from + 1 }, (_, i) => wird.from + i).map((n) => <option key={n} value={n}>{n}</option>)}
-            </select>
-          </label>
-          <button onClick={finishWird} className="w-full rounded-xl bg-primary py-3 font-sans font-semibold text-primary-foreground" data-testid="button-finish-wird">
-            {doneToday ? tr("حفظت مقداراً إضافياً") : tr("حفظت ورد اليوم")}</button>
-          {doneToday && <p className="text-center font-sans text-xs text-emerald-700">{tr("أتممت ورد اليوم ✓")}</p>}
-          <div className="flex justify-end font-sans text-xs text-muted-foreground">
-            <button onClick={() => update({ ...state, plan: null })} className="underline">{tr("تغيير الخطة")}</button>
-          </div>
-        </section>
-      ))}
-
-      {tab === "review" && (
-        <section className={card}>
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-serif text-xl text-primary">{tr("ورد المراجعة")}</h2>
-            {plan && <div className="flex items-center gap-2 font-sans text-xs text-muted-foreground">{tr("مقاطع يومياً")}<Stepper value={reviewLimit} max={20} onChange={(n) => setPlan({ reviewPerDay: n })} /></div>}
-          </div>
-          {due.length === 0 && <p className="font-sans text-sm text-muted-foreground">{state.segments.length ? tr("لا توجد مراجعة مستحقة اليوم. أحسنت!") : tr("ستظهر هنا المقاطع التي حفظتها لمراجعتها تلقائياً.")}</p>}
-          {allDue.length > due.length && <p className="font-sans text-xs text-muted-foreground">{tr("بقي {0} مقطعاً لأيام قادمة", allDue.length - due.length)}</p>}
-          {due.map((s) => (
-            <div key={s.id} className="space-y-2 rounded-xl border border-border p-3">
-              <button onClick={() => setOpenReview(openReview === s.id ? null : s.id)} className="flex w-full items-center justify-between font-sans text-sm">
-                <span className="font-semibold text-foreground">{nameOf(s.surah)} ({s.from}–{s.to})</span>
-                <span className="text-xs text-muted-foreground">{tr("حُفظ في")} {s.memorizedOn}</span>
-              </button>
-              {openReview === s.id && (
-                <>
-                  <AyahBlock surah={s.surah} from={s.from} to={s.to} hidden />
-                  <AyahPlayer surah={s.surah} from={s.from} to={s.to} />
-                  <button onClick={() => openPractice(s)} className="flex w-full items-center justify-center gap-2 rounded-xl border border-primary py-2 font-sans text-sm text-primary"><Mic className="h-4 w-4" />{tr("سمّع المقطع بصوتك")}</button>
-                  <div className="flex gap-2 font-sans text-sm">
-                    <button onClick={() => review(s, true)} className="flex-1 rounded-xl bg-primary py-2 text-primary-foreground">{tr("راجعته جيداً")}</button>
-                    <button onClick={() => review(s, false)} className="flex-1 rounded-xl border border-border py-2">{tr("أحتاج مراجعة")}</button>
-                  </div>
-                </>
-              )}
-            </div>
-          ))}
-          {state.segments.length > 0 && <p className="font-sans text-xs text-muted-foreground">{tr("المحفوظ كله")}: {state.segments.length} {tr("مقطع")} · {tr("المقاطع تعود بعد ١ ثم ٣ ثم ٧ ثم ١٤ ثم ٣٠ يوماً.")}</p>}
-        </section>
-      )}
-
-      {tab === "practice" && (
-        <section className={card}>
-          <h2 className="font-serif text-xl text-primary">{tr("تجربة القراءة")}</h2>
-          <p className="font-sans text-xs text-muted-foreground">{tr("اختر المقطع ثم اضغط ابدأ القراءة واقرأ بصوتك؛ تتلون الكلمات حسب قراءتك.")}</p>
-          {(() => {
-            const r = practice ?? wird ?? { surah: 1, from: 1, to: 7 };
-            const len = lengthOf(r.surah) || r.to;
-            return (
-              <>
-                <div className="grid grid-cols-3 gap-2 font-sans text-sm">
-                  <select value={r.surah} onChange={(e) => { const n = Number(e.target.value); setPractice({ surah: n, from: 1, to: Math.min(lengthOf(n) || 5, 5) }); }} className="col-span-3 rounded-xl border border-border bg-background px-2 py-2">
-                    {surahs.map((s) => <option key={s.number} value={s.number}>{s.number}. {s.name}</option>)}
-                  </select>
-                  <label className="col-span-1 text-xs text-muted-foreground">{tr("من آية")}
-                    <input type="number" min={1} max={len} value={r.from} onChange={(e) => { const f = Math.min(len, Math.max(1, Number(e.target.value) || 1)); setPractice({ ...r, from: f, to: Math.max(f, r.to) }); }} className="w-full rounded-xl border border-border bg-background px-2 py-1.5 text-sm text-foreground" /></label>
-                  <label className="col-span-1 text-xs text-muted-foreground">{tr("إلى آية")}
-                    <input type="number" min={r.from} max={len} value={r.to} onChange={(e) => setPractice({ ...r, to: Math.min(len, Math.max(r.from, Number(e.target.value) || r.from)) })} className="w-full rounded-xl border border-border bg-background px-2 py-1.5 text-sm text-foreground" /></label>
-                </div>
-                <TrainerLoader key={`${r.surah}:${r.from}-${r.to}`} surah={r.surah} from={r.from} to={r.to} />
-              </>
-            );
-          })()}
-        </section>
-      )}
 
       <section className={`${card} font-sans text-sm`}>
         <h2 className="flex items-center gap-2 font-serif text-lg text-primary"><Bell className="h-5 w-5" />{tr("تذكير بالورد اليومي")}</h2>

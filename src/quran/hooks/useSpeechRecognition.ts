@@ -39,10 +39,12 @@ export function useSpeechRecognition() {
   const start = useCallback(async () => {
     setError(null); committed.current = ""; setTranscript("");
     if (native) {
-      const { available } = await SpeechRecognition.available();
-      if (!available) { setError("خدمة التعرف على الكلام غير متوفرة على هذا الهاتف."); return; }
-      const perm = await SpeechRecognition.requestPermissions();
-      if (perm.speechRecognition !== "granted") { setError("يجب السماح باستخدام الميكروفون لتجربة القراءة."); return; }
+      try {
+        const { available } = await SpeechRecognition.available();
+        if (!available) { setError("خدمة التعرف على الكلام غير متوفرة على هذا الهاتف."); return; }
+        const perm = await SpeechRecognition.requestPermissions();
+        if (perm.speechRecognition !== "granted") { setError("يجب السماح باستخدام الميكروفون لتجربة القراءة."); return; }
+      } catch { setError("تعذّر بدء التعرف على الكلام. حاول مرة أخرى."); return; }
       active.current = true; setListening(true); void startNative(); return;
     }
     const Ctor = (window as unknown as { SpeechRecognition?: new () => WebRec; webkitSpeechRecognition?: new () => WebRec }).SpeechRecognition
@@ -58,14 +60,31 @@ export function useSpeechRecognition() {
       }
       setTranscript(`${committed.current} ${interim}`.trim());
     };
-    rec.onerror = (e) => { if (e.error === "not-allowed") { active.current = false; setError("يجب السماح باستخدام الميكروفون لتجربة القراءة."); } };
-    rec.onend = () => { if (active.current) { try { rec.start(); } catch { /* ignore */ } } else setListening(false); };
-    web.current = rec; active.current = true; setListening(true); rec.start();
+    // Errors that will repeat on every restart must end the session, otherwise onend restarts forever.
+    const FATAL: Record<string, string> = {
+      "not-allowed": "يجب السماح باستخدام الميكروفون لتجربة القراءة.",
+      "service-not-allowed": "يجب السماح باستخدام الميكروفون لتجربة القراءة.",
+      "audio-capture": "تعذّر الوصول إلى الميكروفون.",
+      network: "تعذّر الوصول إلى خدمة التعرف على الكلام. تحقق من الاتصال بالإنترنت.",
+      "language-not-supported": "خدمة التعرف على الكلام لا تدعم العربية على هذا الجهاز.",
+    };
+    rec.onerror = (e) => { const message = FATAL[e.error]; if (message && web.current === rec) { active.current = false; setError(message); } };
+    // Only the current recognizer restarts itself, so an older one cannot run beside a new session.
+    rec.onend = () => {
+      if (web.current !== rec) return;
+      if (active.current) { try { rec.start(); return; } catch { active.current = false; } }
+      setListening(false);
+    };
+    const previous = web.current;
+    web.current = rec;
+    try { previous?.stop(); } catch { /* already stopped */ }
+    try { rec.start(); active.current = true; setListening(true); }
+    catch { active.current = false; setListening(false); setError("تعذّر بدء التعرف على الكلام. حاول مرة أخرى."); }
   }, [native, startNative]);
 
   const stop = useCallback(() => {
     active.current = false; setListening(false);
-    if (native) void SpeechRecognition.stop().catch(() => undefined); else web.current?.stop();
+    if (native) void SpeechRecognition.stop().catch(() => undefined); else { try { web.current?.stop(); } catch { /* already stopped */ } }
   }, [native]);
 
   useEffect(() => () => { active.current = false; web.current?.stop(); if (native) void SpeechRecognition.stop().catch(() => undefined); }, [native]);

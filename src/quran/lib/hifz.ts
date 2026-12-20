@@ -1,6 +1,6 @@
 /** Memorization plan rules: daily portion, spaced review and commitment streak. Pure functions, stored locally. */
 export interface HifzPlan { surah: number; nextAyah: number; ayahsPerDay: number; direction: "forward" | "backward"; reviewPerDay?: number }
-export interface HifzSegment { id: string; surah: number; from: number; to: number; memorizedOn: string; stage: number; nextReview: string }
+export interface HifzSegment { id: string; surah: number; from: number; to: number; memorizedOn: string; stage: number; nextReview: string; lastReviewed?: string }
 
 /** Days after memorizing (then after each review) when a portion comes back for review. */
 export const REVIEW_INTERVALS = [1, 3, 7, 14, 30, 60];
@@ -36,10 +36,28 @@ export function dueSegments(segments: HifzSegment[], today: string): HifzSegment
   return segments.filter((s) => s.nextReview <= today).sort((a, b) => a.nextReview.localeCompare(b.nextReview));
 }
 
-/** A good review moves the portion to a longer interval; a weak one brings it back tomorrow. */
-export function reviewSegment(segment: HifzSegment, today: string, remembered: boolean): HifzSegment {
-  const stage = remembered ? Math.min(segment.stage + 1, REVIEW_INTERVALS.length - 1) : 0;
-  return { ...segment, stage, nextReview: addDays(today, remembered ? (REVIEW_INTERVALS[stage] ?? 60) : 1) };
+export type ReviewGrade = "good" | "hesitant" | "weak";
+
+/** A good review moves the portion to a longer interval, a hesitant one repeats the same interval, a weak one brings it back tomorrow. */
+export function reviewSegment(segment: HifzSegment, today: string, remembered: boolean | ReviewGrade): HifzSegment {
+  const grade: ReviewGrade = remembered === true ? "good" : remembered === false ? "weak" : remembered;
+  const stage = grade === "good" ? Math.min(segment.stage + 1, REVIEW_INTERVALS.length - 1) : grade === "hesitant" ? segment.stage : 0;
+  return { ...segment, stage, lastReviewed: today, nextReview: addDays(today, grade === "weak" ? 1 : (REVIEW_INTERVALS[stage] ?? 60)) };
+}
+
+/** Today's review list: the daily limit counts portions already reviewed today, so finishing some does not pull in more. */
+export function todaysReview(segments: HifzSegment[], today: string, limit: number): { due: HifzSegment[]; waiting: number; done: number } {
+  const done = segments.filter((s) => s.lastReviewed === today).length;
+  const all = dueSegments(segments, today);
+  const due = all.slice(0, Math.max(0, limit - done));
+  return { due, waiting: all.length - due.length, done };
+}
+
+/** Distinct memorized ayahs, so a portion memorized twice is counted once. */
+export function memorizedAyahCount(segments: HifzSegment[]): number {
+  const seen = new Set<string>();
+  for (const s of segments) for (let a = s.from; a <= s.to; a++) seen.add(`${s.surah}:${a}`);
+  return seen.size;
 }
 
 /** Consecutive committed days ending today (or yesterday, so the streak is not lost before today's work). */

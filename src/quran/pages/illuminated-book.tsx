@@ -11,6 +11,7 @@ import { askIlluminated } from "@/quran/lib/ask-illuminated";
 import videoAsset from "@/assets/video/illuminated-book-v2.mp4.asset.json";
 import { questionLanguage } from "@/quran/lib/language";
 import { localizeReference } from "@/quran/lib/localized-content";
+import { BetaNotice } from "@/quran/components/beta-notice";
 
 type Answer = { answer: string; references: { id: string; label: string; text: string }[]; offline?: boolean };
 
@@ -85,6 +86,7 @@ export default function IlluminatedBook() {
         <div className="flex-1"><h1 className="text-xl font-bold text-primary">{tr("الكتاب المضيئ")}</h1><p className="mt-1 text-sm text-muted-foreground">{tr("اسأل واعرف وتعلم")}</p></div>
         <BookOpen className="size-7 text-accent" />
       </header>
+      <BetaNotice className="mt-4" />
       {showAnswer ? (
         <div className="flex-1 py-7">
           <p className="mb-2 text-sm text-muted-foreground">{tr("سؤالك")}</p>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { advancePlan, currentStreak, dueSegments, newSegment, reviewSegment, todaysWird } from "@/quran/lib/hifz";
+import { advancePlan, currentStreak, dueSegments, memorizedAyahCount, newSegment, reviewSegment, todaysReview, todaysWird } from "@/quran/lib/hifz";
 
 describe("hifz plan", () => {
   it("daily portion never passes the surah end", () => {
@@ -19,5 +19,21 @@ describe("hifz plan", () => {
   it("counts consecutive committed days", () => {
     expect(currentStreak(["2026-01-01", "2026-01-02", "2026-01-03"], "2026-01-03")).toBe(3);
     expect(currentStreak(["2026-01-01", "2026-01-03"], "2026-01-04")).toBe(1);
+  });
+  it("a hesitant review repeats the same interval", () => {
+    const s = reviewSegment(newSegment(1, 1, 7, "2026-01-01"), "2026-01-02", true);
+    expect(reviewSegment(s, "2026-01-05", "hesitant").nextReview).toBe("2026-01-08");
+    expect(reviewSegment(s, "2026-01-05", "good").nextReview).toBe("2026-01-12");
+  });
+  it("daily review limit counts portions already reviewed today", () => {
+    const segs = [1, 2, 3, 4].map((n) => newSegment(n, 1, 3, "2026-01-01"));
+    expect(todaysReview(segs, "2026-01-02", 2)).toMatchObject({ waiting: 2, done: 0 });
+    const after = segs.map((s, i) => (i === 0 ? reviewSegment(s, "2026-01-02", "good") : s));
+    const r = todaysReview(after, "2026-01-02", 2);
+    expect(r.due).toHaveLength(1);
+    expect(r).toMatchObject({ waiting: 2, done: 1 });
+  });
+  it("counts an ayah memorized twice once", () => {
+    expect(memorizedAyahCount([newSegment(1, 1, 5, "2026-01-01"), newSegment(1, 4, 7, "2026-01-02")])).toBe(7);
   });
 });
