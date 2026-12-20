@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { advancePlan, currentStreak, dueSegments, memorizedAyahCount, memorizedToday, newSegment, reviewSegment, todaysReview, todaysWird } from "@/quran/lib/hifz";
+import { advancePlan, currentStreak, dueSegments, khatmaPagesPerDay, khatmaPortion, memorizedAyahCount, memorizedRanges, memorizedToday, reviewPortion, newSegment, reviewSegment, todaysReview, todaysWird } from "@/quran/lib/hifz";
 
 describe("hifz plan", () => {
   it("daily portion never passes the surah end", () => {
@@ -44,5 +44,26 @@ describe("hifz plan", () => {
     expect(todaysWird(advancePlan(plan, wird.to, 88)!, 88)).toEqual({ surah: 28, from: 11, to: 20 });
     expect(memorizedToday(segments, "2026-01-06")).toBeNull();
     expect(memorizedToday([...segments, newSegment(28, 11, 15, "2026-01-05")], "2026-01-05")).toEqual({ surah: 28, from: 1, to: 15 });
+  });
+  it("reviews the chosen number of memorized ayahs a day and starts over after the last", () => {
+    const ranges = memorizedRanges([newSegment(114, 1, 6, "2026-01-01"), newSegment(112, 1, 4, "2026-01-02"), newSegment(113, 1, 5, "2026-01-03")]);
+    expect(ranges).toEqual([{ surah: 112, from: 1, to: 4 }, { surah: 113, from: 1, to: 5 }, { surah: 114, from: 1, to: 6 }]);
+    const first = reviewPortion(ranges, undefined, 6);
+    expect(first.ranges).toEqual([{ surah: 112, from: 1, to: 4 }, { surah: 113, from: 1, to: 2 }]);
+    expect(first.next).toEqual({ surah: 113, ayah: 3 });
+    const last = reviewPortion(ranges, { surah: 114, ayah: 4 }, 6);
+    expect(last.ranges).toEqual([{ surah: 114, from: 4, to: 6 }, { surah: 112, from: 1, to: 3 }]);
+    expect(reviewPortion(ranges, undefined, 100).ranges).toEqual(ranges);
+    expect(reviewPortion([], undefined, 5)).toEqual({ ranges: [], next: null });
+  });
+  it("splits the mushaf so the khatma ends within the chosen days", async () => {
+    const pages = (await import("@/quran/data/mushaf-pages.json")).default as number[][];
+    const lengths: Record<number, number> = { 1: 7, 2: 286, 112: 4, 113: 5, 114: 6 };
+    const lengthOf = (n: number) => lengths[n] ?? 0;
+    expect(khatmaPagesPerDay(30)).toBe(21);
+    expect(khatmaPagesPerDay(604)).toBe(1);
+    expect(khatmaPagesPerDay(7) * 7).toBeGreaterThanOrEqual(604);
+    expect(khatmaPortion(pages, lengthOf, 1, 2)).toEqual({ fromPage: 1, toPage: 2, ranges: [{ surah: 1, from: 1, to: 7 }, { surah: 2, from: 1, to: 5 }] });
+    expect(khatmaPortion(pages, lengthOf, 604, 21)).toEqual({ fromPage: 604, toPage: 604, ranges: [{ surah: 112, from: 1, to: 4 }, { surah: 113, from: 1, to: 5 }, { surah: 114, from: 1, to: 6 }] });
   });
 });

@@ -77,3 +77,63 @@ export function currentStreak(days: string[], today: string): number {
   while (set.has(day)) { count++; day = addDays(day, -1); }
   return count;
 }
+
+/** A run of ayahs inside one surah. */
+export interface AyahRange { surah: number; from: number; to: number }
+/** Daily review of what is memorized: the reader picks how many ayahs a day; the cursor is where the next portion starts. */
+export interface ReviewPlan { ayahsPerDay: number; cursor?: { surah: number; ayah: number }; doneOn?: string; done?: AyahRange[] }
+/** Reading the whole Quran in a chosen number of days; `page` is the next mushaf page to read. */
+export interface KhatmaPlan { days: number; page: number; startedOn: string; doneOn?: string; done?: [number, number] }
+export const MUSHAF_PAGES = 604;
+
+/** Everything memorized, in mushaf order, with overlapping and touching portions joined. */
+export function memorizedRanges(segments: HifzSegment[]): AyahRange[] {
+  const sorted = [...segments].sort((a, b) => a.surah - b.surah || a.from - b.from);
+  const out: AyahRange[] = [];
+  for (const s of sorted) {
+    const last = out[out.length - 1];
+    if (last && last.surah === s.surah && s.from <= last.to + 1) last.to = Math.max(last.to, s.to);
+    else out.push({ surah: s.surah, from: s.from, to: s.to });
+  }
+  return out;
+}
+
+/** Today's review: the next `count` memorized ayahs from the cursor, going back to the start after the last one. */
+export function reviewPortion(ranges: AyahRange[], cursor: { surah: number; ayah: number } | undefined, count: number): { ranges: AyahRange[]; next: { surah: number; ayah: number } | null } {
+  const ayahs: [number, number][] = [];
+  for (const r of ranges) for (let a = r.from; a <= r.to; a++) ayahs.push([r.surah, a]);
+  if (!ayahs.length) return { ranges: [], next: null };
+  const found = cursor ? ayahs.findIndex(([s, a]) => s > cursor.surah || (s === cursor.surah && a >= cursor.ayah)) : 0;
+  const start = found < 0 ? 0 : found;
+  const take = Math.min(Math.max(1, count), ayahs.length);
+  const out: AyahRange[] = [];
+  for (let i = 0; i < take; i++) {
+    const [surah = 1, ayah = 1] = ayahs[(start + i) % ayahs.length] ?? [];
+    const last = out[out.length - 1];
+    if (last && last.surah === surah && ayah === last.to + 1) last.to = ayah;
+    else out.push({ surah, from: ayah, to: ayah });
+  }
+  const [surah = 1, ayah = 1] = ayahs[(start + take) % ayahs.length] ?? [];
+  return { ranges: out, next: { surah, ayah } };
+}
+
+/** Pages to read each day so the whole mushaf is finished within the chosen days. */
+export function khatmaPagesPerDay(days: number): number {
+  return Math.max(1, Math.ceil(MUSHAF_PAGES / Math.max(1, Math.floor(days))));
+}
+
+/** The ayahs of `pages` mushaf pages starting at `page`; `pageStarts[i]` is the first [surah, ayah] of page i + 1. */
+export function khatmaPortion(pageStarts: number[][], lengthOf: (surah: number) => number, page: number, pages: number): { fromPage: number; toPage: number; ranges: AyahRange[] } {
+  const fromPage = Math.min(Math.max(1, page), MUSHAF_PAGES);
+  const toPage = Math.min(MUSHAF_PAGES, fromPage + Math.max(1, pages) - 1);
+  const [startSurah = 1, startAyah = 1] = pageStarts[fromPage - 1] ?? [];
+  const after = pageStarts[toPage];
+  let endSurah = 114, endAyah = lengthOf(114);
+  if (after) {
+    const [s = 1, a = 1] = after;
+    if (a > 1) { endSurah = s; endAyah = a - 1; } else { endSurah = s - 1; endAyah = lengthOf(s - 1); }
+  }
+  const ranges: AyahRange[] = [];
+  for (let s = startSurah; s <= endSurah; s++) ranges.push({ surah: s, from: s === startSurah ? startAyah : 1, to: s === endSurah ? endAyah : lengthOf(s) });
+  return { fromPage, toPage, ranges };
+}

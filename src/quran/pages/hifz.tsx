@@ -2,13 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import { RecitationTrainer } from "@/quran/components/recitation-trainer";
 import { loadHifzReminders, saveHifzReminders, type HifzReminders } from "@/quran/lib/reminders";
 import { toast } from "sonner";
-import { Link as PlanLink, useSearch } from "@tanstack/react-router";
+import { Link as PlanLink, useNavigate, useSearch } from "@tanstack/react-router";
+import { WirdReader } from "@/quran/components/wird-reader";
+import pageStarts from "@/quran/data/mushaf-pages.json";
 import { Link } from "@/quran/wouter-shim";
-import { BookOpen, ChevronLeft, ChevronRight, Eye, EyeOff, Flame, Headphones, RotateCcw, Play, Pause, Bell, Mic, Repeat } from "lucide-react";
+import { BookOpen, BookOpenCheck, ChevronLeft, ChevronRight, Eye, EyeOff, Flame, Headphones, RotateCcw, Play, Pause, Bell, Mic, Repeat } from "lucide-react";
 import { BetaNotice } from "@/quran/components/beta-notice";
 import { useLanguage } from "@/quran/components/language-provider";
 import { useSurahList } from "@/quran/hooks/useSurahList";
-import { advancePlan, currentStreak, dayKey, memorizedAyahCount, memorizedToday, newSegment, reviewSegment, todaysReview, todaysWird, type HifzPlan, type HifzSegment, type ReviewGrade } from "@/quran/lib/hifz";
+import { MUSHAF_PAGES, advancePlan, currentStreak, dayKey, khatmaPagesPerDay, khatmaPortion, memorizedAyahCount, memorizedRanges, memorizedToday, newSegment, reviewPortion, todaysWird, type AyahRange, type HifzPlan } from "@/quran/lib/hifz";
 import { bumpStats, getHifz, getStats, saveHifz, type HifzState, type PersonalStats } from "@/quran/lib/personal-store";
 
 const ayahCache = new Map<number, Promise<{ numberInSurah: number; text: string }[]>>();
@@ -83,12 +85,12 @@ function AyahPlayer({ surah, from, to }: { surah: number; from: number; to: numb
   );
 }
 
-function Stepper({ value, onChange, min = 1, max = 50 }: { value: number; onChange: (n: number) => void; min?: number; max?: number }) {
+function Stepper({ value, onChange, min = 1, max = 50, step = 1 }: { value: number; onChange: (n: number) => void; min?: number; max?: number; step?: number }) {
   return (
     <div className="flex items-center gap-2">
-      <button type="button" onClick={() => onChange(Math.max(min, value - 1))} className="h-9 w-9 rounded-full border border-border text-lg">−</button>
-      <span className="w-8 text-center text-lg font-bold text-primary">{value}</span>
-      <button type="button" onClick={() => onChange(Math.min(max, value + 1))} className="h-9 w-9 rounded-full border border-border text-lg">+</button>
+      <button type="button" onClick={() => onChange(Math.max(min, value - step))} className="h-9 w-9 rounded-full border border-border text-lg">−</button>
+      <span className="min-w-8 text-center text-lg font-bold text-primary">{value}</span>
+      <button type="button" onClick={() => onChange(Math.min(max, value + step))} className="h-9 w-9 rounded-full border border-border text-lg">+</button>
     </div>
   );
 }
@@ -114,8 +116,8 @@ export default function Hifz() {
   const view = search.view;
   const [extra, setExtra] = useState(false);
   const [hidden, setHidden] = useState(false);
-  const [openReview, setOpenReview] = useState<string | null>(null);
-  const [early, setEarly] = useState<string[]>([]);
+  const navigate = useNavigate();
+  const [khDays, setKhDays] = useState(30);
   const [draft, setDraft] = useState<HifzPlan>({ surah: 114, nextAyah: 1, ayahsPerDay: 5, direction: "backward" });
   const [stopAt, setStopAt] = useState<number | null>(null);
   const [rem, setRem] = useState<HifzReminders>({ memorizeEnabled: false, memorizeTime: "06:00", reviewEnabled: false, reviewTime: "20:00" });
@@ -131,11 +133,17 @@ export default function Hifz() {
   const wird = plan && lengthOf(plan.surah) ? todaysWird(plan, lengthOf(plan.surah)) : null;
   const done = memorizedToday(state.segments, today);
   const doneToday = done !== null;
-  const reviewLimit = plan?.reviewPerDay ?? 3;
-  const { due, waiting, done: reviewedToday } = todaysReview(state.segments, today, reviewLimit);
-  // Portions the reader chose to review before their date, shown after today's due ones.
-  const reviewing = [...due, ...state.segments.filter((s) => early.includes(s.id) && !due.some((d) => d.id === s.id))];
-  const later = state.segments.filter((s) => !reviewing.some((r) => r.id === s.id)).sort((a, b) => a.nextReview.localeCompare(b.nextReview));
+  // Review of what is memorized: a chosen number of ayahs a day, cycling through everything memorized.
+  const reviewPlan = state.review ?? { ayahsPerDay: 20 };
+  const memorized = memorizedRanges(state.segments);
+  const revPortion = memorized.length ? reviewPortion(memorized, reviewPlan.cursor, reviewPlan.ayahsPerDay) : null;
+  const revDone = reviewPlan.doneOn === today;
+  // Khatma: the whole mushaf in the chosen number of days, a fixed number of pages a day.
+  const khatma = state.khatma ?? null;
+  const khPortion = khatma && surahs.length === 114 ? khatmaPortion(pageStarts, lengthOf, khatma.page, khatmaPagesPerDay(khatma.days)) : null;
+  const khDone = khatma?.doneOn === today;
+  const pendingReviews = (revPortion && !revDone ? 1 : 0) + (khatma && !khDone ? 1 : 0);
+  const rangesLabel = (ranges: AyahRange[]) => ranges.map((r) => `${nameOf(r.surah)} (${r.from}–${r.to})`).join("، ");
   const memorizedAyahs = memorizedAyahCount(state.segments);
   const streak = currentStreak(state.committedDays, today);
   const setPlan = (p: Partial<HifzPlan>) => plan && update({ ...state, plan: { ...plan, ...p } });
@@ -150,11 +158,24 @@ export default function Hifz() {
     setExtra(false);
     toast.success(tr("أحسنت! تم حفظ تقدمك وستكمل من حيث توقفت."));
   }
-  function review(segment: HifzSegment, grade: ReviewGrade) {
+  function finishReview() {
+    if (!revPortion?.next) return;
     bumpStats({ reviews: 1 });
-    setOpenReview(null);
-    setEarly((ids) => ids.filter((id) => id !== segment.id));
-    update({ ...state, segments: state.segments.map((s) => (s.id === segment.id ? reviewSegment(s, today, grade) : s)), committedDays: commit(state) });
+    update({ ...state, review: { ayahsPerDay: reviewPlan.ayahsPerDay, cursor: revPortion.next, doneOn: today, done: revPortion.ranges }, committedDays: commit(state) });
+    toast.success(tr("أحسنت! سُجّلت مراجعة اليوم."));
+    void navigate({ to: "/hifz", search: { view: "review" } });
+  }
+  function finishKhatma() {
+    if (!khatma || !khPortion) return;
+    bumpStats({ reviews: 1 });
+    const finished = khPortion.toPage >= MUSHAF_PAGES;
+    update({
+      ...state, committedDays: commit(state),
+      khatma: finished ? null : { ...khatma, page: khPortion.toPage + 1, doneOn: today, done: [khPortion.fromPage, khPortion.toPage] },
+      ...(finished ? { khatmaCount: (state.khatmaCount ?? 0) + 1 } : {}),
+    });
+    toast.success(finished ? tr("مبارك! أتممت ختمة القرآن الكريم.") : tr("أحسنت! سُجّل ورد الختمة اليوم."));
+    void navigate({ to: "/hifz", search: { view: "review" } });
   }
   async function saveRem(next: HifzReminders) {
     setRem(next);
@@ -163,14 +184,15 @@ export default function Hifz() {
   }
   // Reading practice opens as its own screen with the portion blurred, so each spoken word appears in order.
   const practiceOf = (r: { surah: number; from: number; to: number }) => ({ view: "practice" as const, s: r.surah, f: r.from, t: r.to, hide: 1 });
-  useEffect(() => { setPractice(null); setExtra(false); setOpenReview(null); }, [view, search.s, search.f, search.t]);
+  useEffect(() => { setPractice(null); setExtra(false); }, [view, search.s, search.f, search.t]);
   const changePlan = () => { if (plan) { setDraft(plan); update({ ...state, plan: null }); } };
 
   const card = "rounded-2xl border border-border bg-card p-4 space-y-3";
   const field = "w-full rounded-xl border border-border bg-background px-3 py-2";
   const taskRow = "grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-xl bg-muted/50 px-3 py-2.5 text-start text-sm";
   const pct = Math.min(100, (memorizedAyahs / 6236) * 100);
-  const titles = { memorize: "الحفظ", review: "المراجعة", practice: "تجربة القراءة" } as const;
+  const titles = { memorize: "الحفظ", review: "المراجعة", practice: "تجربة القراءة", read: search.k === "k" ? "ورد الختمة" : "ورد المراجعة" } as const;
+  const openBtn = "flex w-full items-center justify-center gap-2 rounded-xl bg-primary py-3 font-sans font-semibold text-primary-foreground";
   const Arrow = dir === "rtl" ? ChevronLeft : ChevronRight;
   const tile = "grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-2xl border border-border bg-card p-4 font-sans transition hover:border-primary";
   const tileIcon = "flex h-11 w-11 items-center justify-center rounded-full bg-primary/10 text-primary";
@@ -178,7 +200,7 @@ export default function Hifz() {
     <div className="mx-auto max-w-2xl space-y-4 pb-10 pt-2" dir={dir}>
       <div className="flex items-center gap-3">
         {view
-          ? <PlanLink to="/hifz" aria-label={tr("العودة لخطة الحفظ")} className="text-muted-foreground hover:text-primary" data-testid="link-back-plan"><ChevronRight className="h-6 w-6 ltr:rotate-180" /></PlanLink>
+          ? <PlanLink to="/hifz" search={view === "read" ? { view: "review" } : {}} aria-label={tr("العودة لخطة الحفظ")} className="text-muted-foreground hover:text-primary" data-testid="link-back-plan"><ChevronRight className="h-6 w-6 ltr:rotate-180" /></PlanLink>
           : <Link href="/" className="text-muted-foreground hover:text-primary"><ChevronRight className="h-6 w-6 ltr:rotate-180" /></Link>}
         <div className="min-w-0 flex-1">
           <h1 className="font-serif text-3xl font-bold text-primary">{tr(view ? titles[view] : "خطة الحفظ والمراجعة")}</h1>
@@ -207,8 +229,9 @@ export default function Hifz() {
             <span className={tileIcon}><RotateCcw className="h-5 w-5" /></span>
             <span className="min-w-0">
               <span className="block font-semibold text-foreground">{tr("المراجعة")}</span>
-              <span className={`block text-xs font-semibold ${due.length ? "text-accent" : "text-emerald-700"}`}>
-                {due.length ? tr("{0} مقطع بانتظارك", due.length) : reviewedToday ? tr("تم ✓") : tr("لا مراجعة اليوم")}</span>
+              <span className="block truncate text-xs text-muted-foreground">{tr("مراجعة المحفوظ وختمة القرآن")}</span>
+              <span className={`block text-xs font-semibold ${pendingReviews ? "text-accent" : "text-emerald-700"}`}>
+                {pendingReviews ? tr("لم يُنجز بعد") : revPortion || khatma ? tr("تم ✓") : tr("لا مراجعة اليوم")}</span>
             </span>
             <Arrow className="h-5 w-5 text-muted-foreground" />
           </PlanLink>
@@ -290,55 +313,68 @@ export default function Hifz() {
         )}
       </>))}
 
-      {view === "review" && (
-        <section className={card}>
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
-            <div className="min-w-0">
-              <h2 className="font-serif text-xl text-primary">{tr("ورد المراجعة")}</h2>
-              {state.segments.length > 0 && <p className="font-sans text-xs text-muted-foreground">{tr("راجعت اليوم {0} من {1}", reviewedToday, Math.max(reviewLimit, reviewedToday))}</p>}
+      {view === "review" && (<>
+        <section className={`${card} font-sans`} data-testid="review-memorized">
+          <h2 className="flex items-center gap-2 font-serif text-xl text-primary"><RotateCcw className="h-5 w-5" />{tr("مراجعة ما حفظته")}</h2>
+          {!revPortion ? <p className="text-sm leading-6 text-muted-foreground">{tr("لم تحفظ شيئاً بعد. ما تسجّله في صفحة الحفظ يظهر هنا لمراجعته.")}</p> : (<>
+            <div className="flex items-center justify-between gap-3 rounded-xl bg-muted/50 px-3 py-2 text-sm">
+              <span className="text-muted-foreground">{tr("آيات المراجعة يومياً")}</span>
+              <Stepper value={reviewPlan.ayahsPerDay} min={5} max={300} step={5} onChange={(n) => update({ ...state, review: { ...reviewPlan, ayahsPerDay: n } })} />
             </div>
-            {plan && <div className="flex items-center gap-2 font-sans text-xs text-muted-foreground">{tr("مقاطع يومياً")}<Stepper value={reviewLimit} max={20} onChange={(n) => setPlan({ reviewPerDay: n })} /></div>}
-          </div>
-          {reviewing.length === 0 && <p className="font-sans text-sm text-muted-foreground">{state.segments.length ? tr("لا توجد مراجعة مستحقة اليوم. أحسنت!") : tr("ستظهر هنا المقاطع التي حفظتها لمراجعتها تلقائياً.")}</p>}
-          {reviewing.map((s) => (
-            <div key={s.id} className="space-y-2 rounded-xl border border-border p-3">
-              <button onClick={() => setOpenReview(openReview === s.id ? null : s.id)} aria-expanded={openReview === s.id} className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 text-start font-sans text-sm">
-                <span className="truncate font-semibold text-foreground">{nameOf(s.surah)} ({s.from}–{s.to})</span>
-                <span className="text-xs text-muted-foreground">{tr("حُفظ في")} {s.memorizedOn}</span>
-              </button>
-              {openReview === s.id && (
-                <>
-                  <AyahBlock surah={s.surah} from={s.from} to={s.to} hidden />
-                  <AyahPlayer surah={s.surah} from={s.from} to={s.to} />
-                  <PlanLink to="/hifz" search={practiceOf(s)} className="flex w-full items-center justify-center gap-2 rounded-xl border border-primary py-2 font-sans text-sm text-primary"><Mic className="h-4 w-4" />{tr("سمّع المقطع بصوتك")}</PlanLink>
-                  <div className="grid grid-cols-3 gap-2 font-sans text-xs">
-                    <button onClick={() => review(s, "good")} className="rounded-xl bg-primary px-1 py-2.5 text-primary-foreground" data-testid="review-good">{tr("راجعته جيداً")}</button>
-                    <button onClick={() => review(s, "hesitant")} className="rounded-xl border border-primary px-1 py-2.5 text-primary" data-testid="review-hesitant">{tr("راجعته بتردد")}</button>
-                    <button onClick={() => review(s, "weak")} className="rounded-xl border border-border px-1 py-2.5" data-testid="review-weak">{tr("أحتاج مراجعة")}</button>
-                  </div>
-                  <p className="font-sans text-[11px] leading-5 text-muted-foreground">{tr("جيداً: يعود بعد فترة أطول · بتردد: يعود بعد الفترة نفسها · أحتاج مراجعة: يعود غداً.")}</p>
-                </>
-              )}
-            </div>
-          ))}
-          {waiting > 0 && <p className="font-sans text-xs text-muted-foreground">{tr("بقي {0} مقطعاً لأيام قادمة", waiting)}</p>}
-          {later.length > 0 && (
-            <details className="rounded-xl border border-border px-3 py-2 font-sans text-sm">
-              <summary className="cursor-pointer text-muted-foreground">{tr("المحفوظ كله")}: {state.segments.length} {tr("مقطع")}</summary>
-              <ul className="mt-2 divide-y divide-border">
-                {later.map((s) => (
-                  <li key={s.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-2">
-                    <span className="min-w-0"><span className="block truncate font-semibold">{nameOf(s.surah)} ({s.from}–{s.to})</span>
-                      <span className="block text-xs text-muted-foreground">{tr("المراجعة القادمة")}: {s.nextReview}</span></span>
-                    <button onClick={() => { setEarly((ids) => [...ids, s.id]); setOpenReview(s.id); }} className="rounded-full border border-border px-3 py-1.5 text-xs">{tr("راجع الآن")}</button>
-                  </li>
-                ))}
-              </ul>
-            </details>
-          )}
-          {state.segments.length > 0 && <p className="font-sans text-xs text-muted-foreground">{tr("المقاطع تعود بعد ١ ثم ٣ ثم ٧ ثم ١٤ ثم ٣٠ يوماً.")}</p>}
+            {revDone && reviewPlan.done && <p className="rounded-xl bg-emerald-50 px-3 py-2.5 text-sm font-semibold leading-6 text-emerald-700" data-testid="review-done">{tr("أتممت مراجعة اليوم")}: {rangesLabel(reviewPlan.done)} ✓</p>}
+            <p className="text-sm leading-6 text-foreground"><span className="text-muted-foreground">{tr(revDone ? "الورد التالي" : "ورد اليوم")}: </span><span data-testid="review-portion">{rangesLabel(revPortion.ranges)}</span></p>
+            <PlanLink to="/hifz" search={{ view: "read", k: "m" }} className={revDone ? "flex w-full items-center justify-center gap-2 rounded-xl border border-primary py-2.5 text-sm font-semibold text-primary" : openBtn} data-testid="link-open-review">
+              <BookOpen className="h-4 w-4" />{tr(revDone ? "راجع الورد التالي" : "افتح ورد المراجعة")}</PlanLink>
+            <p className="text-xs leading-5 text-muted-foreground">{tr("محفوظك {0} آية؛ تمرّ عليه كله كل {1} يوماً تقريباً.", memorizedAyahs, Math.max(1, Math.ceil(memorizedAyahs / reviewPlan.ayahsPerDay)))}</p>
+          </>)}
         </section>
-      )}
+
+        <section className={`${card} font-sans`} data-testid="khatma">
+          <h2 className="flex items-center gap-2 font-serif text-xl text-primary"><BookOpenCheck className="h-5 w-5" />{tr("ختمة القرآن")}</h2>
+          {!khatma ? (<>
+            <p className="text-sm leading-6 text-muted-foreground">{tr("حدّد المدة التي تريد أن تختم فيها القرآن، ويقسّم التطبيق المصحف على أيامها.")}</p>
+            <label className="flex items-center justify-between gap-3 rounded-xl bg-muted/50 px-3 py-2 text-sm">
+              <span className="text-muted-foreground">{tr("مدة الختمة بالأيام")}</span>
+              <input type="number" inputMode="numeric" min={1} max={MUSHAF_PAGES} value={khDays} onChange={(e) => setKhDays(Math.min(MUSHAF_PAGES, Math.max(1, Number(e.target.value) || 1)))} className="w-20 rounded-xl border border-border bg-background px-2 py-1.5 text-center text-lg font-bold text-primary" data-testid="input-khatma-days" />
+            </label>
+            <div className="flex flex-wrap gap-2 text-xs">
+              {[7, 15, 30, 60, 90].map((d) => <button key={d} type="button" onClick={() => setKhDays(d)} aria-pressed={khDays === d} className={`rounded-full border px-3 py-1.5 ${khDays === d ? "border-primary bg-primary text-primary-foreground" : "border-border"}`}>{tr("{0} يوماً", d)}</button>)}
+            </div>
+            <p className="text-sm text-foreground">{tr("وردك اليومي: {0} صفحة", khatmaPagesPerDay(khDays))}</p>
+            <button onClick={() => update({ ...state, khatma: { days: khDays, page: 1, startedOn: today } })} className={openBtn} data-testid="button-start-khatma">{tr("ابدأ الختمة")}</button>
+            {(state.khatmaCount ?? 0) > 0 && <p className="text-xs text-emerald-700">{tr("ختمات أتممتها: {0}", state.khatmaCount ?? 0)}</p>}
+          </>) : (<>
+            <div className="flex items-end justify-between text-sm">
+              <span className="text-muted-foreground">{tr("قرأت {0} من {1} صفحة", khatma.page - 1, MUSHAF_PAGES)}</span>
+              <span className="font-semibold text-accent">{Math.round(((khatma.page - 1) / MUSHAF_PAGES) * 100)}%</span>
+            </div>
+            <div className="h-2.5 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{ width: `${Math.max(1, ((khatma.page - 1) / MUSHAF_PAGES) * 100)}%` }} /></div>
+            {khDone && khatma.done && <p className="rounded-xl bg-emerald-50 px-3 py-2.5 text-sm font-semibold text-emerald-700" data-testid="khatma-done">{tr("أتممت ورد الختمة اليوم")}: {tr("الصفحات {0}–{1}", khatma.done[0], khatma.done[1])} ✓</p>}
+            {khPortion && (<>
+              <p className="text-sm leading-6 text-foreground"><span className="text-muted-foreground">{tr(khDone ? "الورد التالي" : "ورد اليوم")}: </span>
+                <span data-testid="khatma-portion">{tr("الصفحات {0}–{1}", khPortion.fromPage, khPortion.toPage)}</span>
+                <span className="block text-xs text-muted-foreground">{nameOf(khPortion.ranges[0]?.surah ?? 1)} {khPortion.ranges[0]?.from} ← {nameOf(khPortion.ranges[khPortion.ranges.length - 1]?.surah ?? 1)} {khPortion.ranges[khPortion.ranges.length - 1]?.to}</span></p>
+              <PlanLink to="/hifz" search={{ view: "read", k: "k" }} className={khDone ? "flex w-full items-center justify-center gap-2 rounded-xl border border-primary py-2.5 text-sm font-semibold text-primary" : openBtn} data-testid="link-open-khatma">
+                <BookOpen className="h-4 w-4" />{tr(khDone ? "اقرأ الورد التالي" : "افتح ورد الختمة")}</PlanLink>
+            </>)}
+            <p className="text-xs leading-5 text-muted-foreground">{tr("ختمة في {0} يوماً، {1} صفحة يومياً، بدأت في {2}.", khatma.days, khatmaPagesPerDay(khatma.days), khatma.startedOn)}</p>
+            <button onClick={() => { if (window.confirm(tr("هل تريد إلغاء هذه الختمة والبدء من جديد؟"))) { setKhDays(khatma.days); update({ ...state, khatma: null }); } }} className="text-xs text-muted-foreground underline" data-testid="button-cancel-khatma">{tr("إلغاء الختمة أو تغيير المدة")}</button>
+          </>)}
+        </section>
+      </>)}
+
+      {view === "read" && (() => {
+        const isKhatma = search.k === "k";
+        const ranges = isKhatma ? khPortion?.ranges : revPortion?.ranges;
+        if (!ranges?.length) return <p className="rounded-2xl border border-border bg-card p-4 font-sans text-sm text-muted-foreground">{tr("لا يوجد ورد مفتوح الآن. ارجع إلى صفحة المراجعة.")}</p>;
+        return (
+          <section className="space-y-3" data-testid="read-wird">
+            <p className="font-sans text-sm leading-6 text-muted-foreground">{isKhatma && khPortion ? tr("الصفحات {0}–{1}", khPortion.fromPage, khPortion.toPage) : rangesLabel(ranges)}</p>
+            <WirdReader ranges={ranges} />
+            <button onClick={isKhatma ? finishKhatma : finishReview} className={openBtn} data-testid="button-finish-read">{tr(isKhatma ? "أتممت ورد الختمة" : "أتممت المراجعة")}</button>
+          </section>
+        );
+      })()}
 
       {view === "practice" && (
         <section className={card}>

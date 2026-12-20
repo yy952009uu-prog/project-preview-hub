@@ -1,5 +1,5 @@
 /** Everything here stays on the device (localStorage); nothing is sent anywhere. */
-import { dayKey, type HifzPlan, type HifzSegment } from "./hifz";
+import { dayKey, type HifzPlan, type HifzSegment, type KhatmaPlan, type ReviewPlan } from "./hifz";
 
 function read<T>(key: string, fallback: T): T {
   if (typeof window === "undefined") return fallback;
@@ -38,6 +38,6 @@ export function setNote(key: string, text: string) {
   write("personal:notes", notes);
 }
 
-export interface HifzState { plan: HifzPlan | null; segments: HifzSegment[]; committedDays: string[] }
+export interface HifzState { plan: HifzPlan | null; segments: HifzSegment[]; committedDays: string[]; review?: ReviewPlan; khatma?: KhatmaPlan | null; khatmaCount?: number }
 export const getHifz = () => ({ plan: null, segments: [], committedDays: [], ...read<Partial<HifzState>>("personal:hifz", {}) }) as HifzState;
 export const saveHifz = (s: HifzState) => write("personal:hifz", s);

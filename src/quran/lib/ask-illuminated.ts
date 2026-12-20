@@ -390,25 +390,38 @@ export function composeAnswer(question: string, verses: CorpusEntry[], excerpts:
     parts.push("### آيات أخرى في الموضوع");
     parts.push(verses.slice(1).map((m) => `- ﴿${verseOf(m)}﴾ — ${shortLabel(m.label)}\n\n  ${pickExcerpts(explanationOf(m), question, 1).join(" ")}`).join("\n"));
   }
+  // A passage quoted by one book is not repeated when another book carries the same words.
+  const quoted = new Set<string>();
+  const fresh = (list: string[]) => list.filter((part) => {
+    const mark = normalizeArabic(part).slice(0, 90);
+    if (!mark || quoted.has(mark)) return false;
+    quoted.add(mark);
+    return true;
+  });
+  const points = (list: string[]) => (list.length > 1 ? list.map((part) => `- ${part}`).join("\n") : (list[0] ?? ""));
   const used: string[] = verses.length ? ["القرآن الكريم", "التفسير الميسر"] : [];
   for (const book of books) {
     const fromBook = excerpts.filter((e) => e.book.id === book.id && e.parts.length);
     if (!fromBook.length) continue;
+    const said = fromBook.map((e) => ({ e, list: fresh(e.parts) })).filter((x) => x.list.length);
+    if (!said.length) continue;
     used.push(book.title);
     parts.push(`### ${book.heading} — ${book.title}`);
-    for (const e of fromBook) parts.push(`**عند ${shortLabel(e.verse.label)}:** ${e.parts.join(" … ")}`);
+    for (const { e, list } of said) parts.push(`**عند ${shortLabel(e.verse.label)}:**\n\n${points(list)}`);
   }
   if (history.length) {
     parts.push("### من كتب السيرة والتاريخ");
     for (const h of history) {
-      parts.push(`**${h.book.title}${h.chapter ? ` — باب «${h.chapter}»` : ""}:** ${h.parts.join(" … ")}`);
+      const list = fresh(h.parts);
+      if (!list.length) continue;
+      parts.push(`**${h.book.title}${h.chapter ? ` — باب «${h.chapter}»` : ""}:**\n\n${points(list)}`);
       if (!used.includes(h.book.title)) used.push(h.book.title);
     }
   }
   if (hadith.length) {
     parts.push("### من الأحاديث");
     for (const m of hadith) {
-      parts.push(`**${shortLabel(m.label)}:** ${m.text.trim().length > 900 ? `${m.text.trim().slice(0, 900)}…` : m.text.trim()}`);
+      parts.push(`**${shortLabel(m.label)}:**\n\n> ${m.text.trim().length > 900 ? `${m.text.trim().slice(0, 900)}…` : m.text.trim()}`);
       const source = (shortLabel(m.label).split("،")[0] ?? "").trim();
       if (source && !used.includes(source)) used.push(source);
     }
