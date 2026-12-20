@@ -58,7 +58,7 @@ export function WirdReader({ ranges }: { ranges: AyahRange[] }) {
             <h3 className="bg-primary/5 px-4 py-2 text-center font-serif text-xl font-bold text-primary">
               {name}{!opens && <span className="ms-2 font-sans text-xs font-normal text-muted-foreground">{tr("من الآية")} {range.from}</span>}
             </h3>
-            {split && <p dir="rtl" lang="ar" className="quran-text px-4 pt-3 text-center text-xl text-primary">{BASMALA}</p>}
+            {split && <p dir="rtl" lang="ar" className="quran-text px-4 pt-3 text-center! text-xl text-primary">{BASMALA}</p>}
             <p dir="rtl" lang="ar" className="quran-text px-5 py-4 text-justify text-[28px] leading-[2.8] text-foreground">
               {ayahs.map((a) => {
                 // The stored first ayah opens with the four words of the basmala, shown above on its own line.
