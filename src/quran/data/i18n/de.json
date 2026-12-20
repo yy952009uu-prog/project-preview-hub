@@ -506,5 +506,15 @@
   "تعذّر الوصول إلى خدمة التعرف على الكلام. تحقق من الاتصال بالإنترنت.": "Der Spracherkennungsdienst ist nicht erreichbar. Prüfe deine Internetverbindung.",
   "خدمة التعرف على الكلام لا تدعم العربية على هذا الجهاز.": "Die Spracherkennung unterstützt auf diesem Gerät kein Arabisch.",
   "تعذّر بدء التعرف على الكلام. حاول مرة أخرى.": "Die Spracherkennung konnte nicht gestartet werden. Versuche es erneut.",
-  "تقدّمي": "Mein Fortschritt"
+  "تقدّمي": "Mein Fortschritt",
+  "الورد التالي": "Nächster Abschnitt",
+  "ابدأ الورد التالي": "Nächsten Abschnitt beginnen",
+  "أتممت ورد اليوم": "Heutiger Abschnitt erledigt",
+  "تمويه الآيات": "Verse unscharf machen",
+  "الآيات مموّهة؛ كل كلمة تنطقها تظهر بالترتيب.": "Die Verse sind unscharf; jedes gesprochene Wort erscheint der Reihe nach.",
+  "اضغط على الميكروفون وابدأ القراءة": "Tippe auf das Mikrofon und beginne zu rezitieren",
+  "تغيير المقطع": "Abschnitt ändern",
+  "اقرأ بصوتك وتحقق من حفظك": "Rezitiere laut und prüfe dein Auswendiggelerntes",
+  "العودة لخطة الحفظ": "Zurück zum Lernplan",
+  "تفاصيل الإجابة — اضغط على أي قسم لقراءته": "Details der Antwort — tippe auf einen Abschnitt, um ihn zu lesen"
 }

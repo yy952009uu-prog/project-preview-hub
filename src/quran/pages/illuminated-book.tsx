@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { DAILY_CREDITS, msUntilRefill, AD_PACKAGES, QUESTION_COST, START_CREDITS, afterQuestion, canAsk, loadCredits, rewardFor, saveCredits, stepReward } from "@/quran/lib/credits";
 import { adsAvailable, showRewarded } from "@/quran/lib/ads";
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, BookOpen, Send, LoaderCircle, RotateCcw, ShieldCheck, SkipForward } from "lucide-react";
+import { ArrowRight, BookOpen, ChevronDown, Send, LoaderCircle, RotateCcw, ShieldCheck, SkipForward } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import { Button } from "@/quran/components/ui/button";
 import { Textarea } from "@/quran/components/ui/textarea";
@@ -12,6 +12,15 @@ import videoAsset from "@/assets/video/illuminated-book-v2.mp4.asset.json";
 import { questionLanguage } from "@/quran/lib/language";
 import { localizeReference } from "@/quran/lib/localized-content";
 import { BetaNotice } from "@/quran/components/beta-notice";
+
+/** Splits the answer at its headings, so each part is shown as its own titled section. */
+function answerSections(markdown: string): { title: string; body: string }[] {
+  return markdown.split(/^### /m).map((part, i) => {
+    if (i === 0) return { title: "", body: part.trim() };
+    const [title = "", ...rest] = part.split("\n");
+    return { title: title.trim(), body: rest.join("\n").replace(/\n---\s*$/, "").trim() };
+  }).filter((section) => section.title || section.body);
+}
 
 type Answer = { answer: string; references: { id: string; label: string; text: string }[]; offline?: boolean };
 
@@ -93,7 +102,32 @@ export default function IlluminatedBook() {
           <h2 dir="auto" className="mb-8 break-words text-xl font-semibold leading-9">{submitted}</h2>
           {!answer ? <p role="status" className="flex items-center gap-2 py-10 text-base font-semibold text-primary"><LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" />{tr("جاري إعداد الإجابة…")}</p> : <>
           {answer.offline && <p role="note" data-testid="illuminated-offline-note" dir={uiDir} className="mb-6 rounded-lg border border-border bg-muted px-4 py-3 text-sm leading-7 text-muted-foreground">{tr("ملاحظة: لا يوجد اتصال بالإنترنت الآن، فالإجابة من القرآن الكريم والتفسير الميسر والأحاديث المحفوظة في التطبيق فقط. اتصل بالإنترنت لتظهر شروح السعدي والقرطبي وابن كثير.")}</p>}
-          <article dir={uiDir} lang={language} aria-label={tr("الإجابة")} className="prose prose-lg max-w-none break-words text-foreground prose-headings:text-primary prose-p:leading-9 prose-a:text-primary"><ReactMarkdown>{answer.answer}</ReactMarkdown></article>
+          {(() => {
+            const sections = answerSections(answer.answer);
+            const prose = "prose prose-lg max-w-none break-words text-foreground prose-p:leading-9 prose-a:text-primary prose-blockquote:text-muted-foreground";
+            const [first, ...rest] = sections;
+            return (
+              <article dir={uiDir} lang={language} aria-label={tr("الإجابة")} className="space-y-3">
+                {first && (
+                  <section className="rounded-2xl border border-primary/30 bg-primary/5 p-4" data-testid="answer-summary">
+                    {first.title && <h3 className="mb-2 text-lg font-bold text-primary">{first.title}</h3>}
+                    <div className={prose}><ReactMarkdown>{first.body}</ReactMarkdown></div>
+                  </section>
+                )}
+                {rest.length > 0 && <p className="pt-2 text-sm font-semibold text-muted-foreground">{tr("تفاصيل الإجابة — اضغط على أي قسم لقراءته")}</p>}
+                {rest.map((section, i) => (
+                  <details key={`${i}:${section.title}`} className="group rounded-2xl border border-border bg-card" data-testid="answer-section">
+                    <summary className="grid cursor-pointer list-none grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 p-4 [&::-webkit-details-marker]:hidden">
+                      <span className="flex size-7 items-center justify-center rounded-full bg-primary/10 text-sm font-bold text-primary">{Number(i + 1).toLocaleString(locale)}</span>
+                      <span className="min-w-0 font-bold leading-7 text-primary">{section.title}</span>
+                      <ChevronDown className="size-5 text-muted-foreground transition group-open:rotate-180" />
+                    </summary>
+                    <div className={`${prose} border-t px-4 py-3`}><ReactMarkdown>{section.body}</ReactMarkdown></div>
+                  </details>
+                ))}
+              </article>
+            );
+          })()}
           <section className="mt-10 border-t pt-6" aria-label={tr("المراجع")}>
             <h2 className="mb-4 flex items-center gap-2 text-lg font-bold text-primary"><BookOpen className="size-5" />{tr("المراجع والنصوص")}</h2>
             {answer.references.length ? answer.references.map(ref => <details key={ref.id} className="border-b py-4"><summary className="cursor-pointer text-sm font-semibold leading-7">[{ref.id}] {ref.label}</summary><p className="quran-text mt-4 whitespace-pre-line text-xl leading-10">{ref.text}</p></details>) : <p className="text-sm text-muted-foreground">{tr("لا توجد نصوص من مكتبة التطبيق في هذه الإجابة؛ تحقق من النقول في مصادرها المذكورة.")}</p>}

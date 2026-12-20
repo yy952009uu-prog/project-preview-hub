@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { advancePlan, currentStreak, dueSegments, memorizedAyahCount, newSegment, reviewSegment, todaysReview, todaysWird } from "@/quran/lib/hifz";
+import { advancePlan, currentStreak, dueSegments, memorizedAyahCount, memorizedToday, newSegment, reviewSegment, todaysReview, todaysWird } from "@/quran/lib/hifz";
 
 describe("hifz plan", () => {
   it("daily portion never passes the surah end", () => {
@@ -35,5 +35,14 @@ describe("hifz plan", () => {
   });
   it("counts an ayah memorized twice once", () => {
     expect(memorizedAyahCount([newSegment(1, 1, 5, "2026-01-01"), newSegment(1, 4, 7, "2026-01-02")])).toBe(7);
+  });
+  it("names the ayahs finished today, not the next portion", () => {
+    const plan = { surah: 28, nextAyah: 1, ayahsPerDay: 10, direction: "forward" as const };
+    const wird = todaysWird(plan, 88);
+    const segments = [newSegment(28, wird.from, wird.to, "2026-01-05")];
+    expect(memorizedToday(segments, "2026-01-05")).toEqual({ surah: 28, from: 1, to: 10 });
+    expect(todaysWird(advancePlan(plan, wird.to, 88)!, 88)).toEqual({ surah: 28, from: 11, to: 20 });
+    expect(memorizedToday(segments, "2026-01-06")).toBeNull();
+    expect(memorizedToday([...segments, newSegment(28, 11, 15, "2026-01-05")], "2026-01-05")).toEqual({ surah: 28, from: 1, to: 15 });
   });
 });

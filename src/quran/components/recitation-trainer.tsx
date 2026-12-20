@@ -6,10 +6,10 @@ import { MAKHARIJ, alignRecitation, letterHints, splitWords, type ExpectedWord }
 
 const COLORS = { pending: "text-foreground", correct: "text-emerald-600", skipped: "text-orange-500", wrong: "text-red-600" } as const;
 
-export function RecitationTrainer({ ayahs }: { ayahs: { numberInSurah: number; text: string }[] }) {
+export function RecitationTrainer({ ayahs, startHidden = false }: { ayahs: { numberInSurah: number; text: string }[]; startHidden?: boolean }) {
   const { t: tr } = useLanguage();
   const { transcript, listening, error, start, stop } = useSpeechRecognition();
-  const [hidden, setHidden] = useState(false);
+  const [hidden, setHidden] = useState(startHidden);
   const [finished, setFinished] = useState(false);
   const words: ExpectedWord[] = useMemo(() => splitWords(ayahs), [ayahs]);
   const { status, said, position } = useMemo(() => alignRecitation(words, transcript), [words, transcript]);
@@ -31,16 +31,18 @@ export function RecitationTrainer({ ayahs }: { ayahs: { numberInSurah: number; t
   const byAyah = ayahs.map((a) => ({ a, items: words.map((w, i) => ({ w, i })).filter((x) => x.w.ayah === a.numberInSurah) }));
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap gap-2 font-sans text-sm">
+      <div className="flex flex-col items-center gap-2 font-sans text-sm">
         {!listening ? (
-          <button onClick={() => { setFinished(false); void start(); }} className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-primary py-3 font-semibold text-primary-foreground" data-testid="button-start-reading">
-            <Mic className="h-5 w-5" />{transcript ? tr("إعادة القراءة") : tr("ابدأ القراءة")}</button>
+          <button onClick={() => { setFinished(false); void start(); }} aria-label={transcript ? tr("إعادة القراءة") : tr("ابدأ القراءة")} className="flex h-20 w-20 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md" data-testid="button-start-reading">
+            <Mic className="h-9 w-9" /></button>
         ) : (
-          <button onClick={() => { stop(); setFinished(true); }} className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-red-600 py-3 font-semibold text-white">
-            <Square className="h-5 w-5" />{tr("إنهاء القراءة")}</button>
+          <button onClick={() => { stop(); setFinished(true); }} aria-label={tr("إنهاء القراءة")} className="flex h-20 w-20 animate-pulse items-center justify-center rounded-full bg-red-600 text-white shadow-md motion-reduce:animate-none" data-testid="button-stop-reading">
+            <Square className="h-8 w-8" /></button>
         )}
-        <button onClick={() => setHidden((h) => !h)} className="flex items-center gap-1 rounded-xl border border-border px-3">
-          {hidden ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}{hidden ? tr("إظهار") : tr("إخفاء الآيات")}</button>
+        <p className="font-semibold text-foreground">{listening ? tr("إنهاء القراءة") : transcript ? tr("إعادة القراءة") : tr("اضغط على الميكروفون وابدأ القراءة")}</p>
+        <button onClick={() => setHidden((h) => !h)} aria-pressed={hidden} className="flex items-center gap-1.5 rounded-full border border-border px-4 py-2" data-testid="button-blur-ayahs">
+          {hidden ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}{hidden ? tr("إظهار الآيات") : tr("تمويه الآيات")}</button>
+        {hidden && <p className="text-center text-xs text-muted-foreground">{tr("الآيات مموّهة؛ كل كلمة تنطقها تظهر بالترتيب.")}</p>}
       </div>
       {error && <p className="rounded-xl bg-red-50 p-3 font-sans text-sm text-red-700">{tr(error)}</p>}
       {listening && <p className="flex items-center gap-2 font-sans text-xs text-muted-foreground"><span className="h-2 w-2 animate-pulse rounded-full bg-red-600" />{tr("أستمع إليك… اقرأ بصوت واضح")}</p>}
@@ -53,7 +55,7 @@ export function RecitationTrainer({ ayahs }: { ayahs: { numberInSurah: number; t
             {items.map(({ w, i }) => {
               const s = status[i]!;
               const show = !hidden || s !== "pending";
-              return <span key={i} className={`${COLORS[s]} ${show ? "" : "rounded bg-muted text-transparent select-none"} transition-colors`}>{w.text} </span>;
+              return <span key={i} className={`${COLORS[s]} ${show ? "" : "opacity-70 blur-[6px] select-none"} transition-[color,filter,opacity] duration-300`} data-word={show ? "shown" : "blurred"}>{w.text} </span>;
             })}
             <span className="text-sm text-primary">﴿{a.numberInSurah}﴾</span>
           </p>

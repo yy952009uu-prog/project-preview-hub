@@ -1,7 +1,20 @@
 import { createFileRoute } from "@tanstack/react-router";
 import Hifz from "@/quran/pages/hifz";
 
+/** Which screen of the plan is open, and the portion handed to reading practice. */
+export type HifzSearch = { view?: "memorize" | "review" | "practice"; s?: number; f?: number; t?: number; hide?: number };
+
 export const Route = createFileRoute("/hifz")({
+  validateSearch: (search: Record<string, unknown>): HifzSearch => {
+    const out: HifzSearch = {};
+    const view = search["view"];
+    if (view === "memorize" || view === "review" || view === "practice") out.view = view;
+    for (const key of ["s", "f", "t", "hide"] as const) {
+      const n = Number(search[key]);
+      if (Number.isInteger(n) && n > 0) out[key] = n;
+    }
+    return out;
+  },
   head: () => ({
     meta: [
       { title: "خطة الحفظ والمراجعة | تقوى القلوب" },

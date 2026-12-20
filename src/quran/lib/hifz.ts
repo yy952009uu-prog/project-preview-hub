@@ -53,6 +53,15 @@ export function todaysReview(segments: HifzSegment[], today: string, limit: numb
   return { due, waiting: all.length - due.length, done };
 }
 
+/** What was memorized today in the surah worked on last, as one range: "done" names the finished ayahs, not the next portion. */
+export function memorizedToday(segments: HifzSegment[], today: string): { surah: number; from: number; to: number } | null {
+  const mine = segments.filter((s) => s.memorizedOn === today);
+  const last = mine[mine.length - 1];
+  if (!last) return null;
+  const same = mine.filter((s) => s.surah === last.surah);
+  return { surah: last.surah, from: Math.min(...same.map((s) => s.from)), to: Math.max(...same.map((s) => s.to)) };
+}
+
 /** Distinct memorized ayahs, so a portion memorized twice is counted once. */
 export function memorizedAyahCount(segments: HifzSegment[]): number {
   const seen = new Set<string>();
