@@ -1,4 +1,6 @@
 /** Tafsir is read from the internet so it does not add to the app's download size. */
+import { fetchMirrored } from "./mirror";
+
 const BASE = "https://cdn.jsdelivr.net/gh/spa5k/tafsir_api@main/tafsir";
 
 export const TAFSIR_EDITION = {
@@ -16,7 +18,7 @@ export function loadTafsirSurah(edition: TafsirEdition, surah: number): Promise<
   const key = `${edition}/${surah}`;
   let hit = surahCache.get(key);
   if (!hit) {
-    hit = fetch(`${BASE}/${key}.json`).then(async (response) => {
+    hit = fetchMirrored(`${BASE}/${key}.json`).then(async (response) => {
       if (!response.ok) throw new Error("tafsir unavailable");
       const data = (await response.json()) as TafsirAyah[] | { ayahs: TafsirAyah[] };
       return Array.isArray(data) ? data : data.ayahs;
@@ -38,7 +40,7 @@ export function pickTafsir(ayahs: TafsirAyah[], ayah: number): string {
 
 export async function loadTafsirAyah(edition: TafsirEdition, surah: number, ayah: number): Promise<string> {
   try {
-    const response = await fetch(`${BASE}/${edition}/${surah}/${ayah}.json`);
+    const response = await fetchMirrored(`${BASE}/${edition}/${surah}/${ayah}.json`);
     if (response.ok) {
       const data = (await response.json()) as Partial<TafsirAyah>;
       if (data.text?.trim()) return data.text.trim();

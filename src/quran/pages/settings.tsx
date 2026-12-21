@@ -2,7 +2,6 @@ import { useLanguage } from "@/quran/components/language-provider";
 import { Link } from "@/quran/wouter-shim";
 import { ChevronRight, ChevronLeft } from "lucide-react";
 import { LanguagePicker } from "@/quran/components/language-picker";
-import { FreeSpace } from "@/quran/components/free-space";
 
 export default function Settings() {
   const { dir: uiDir, language, t, pick } = useLanguage();
@@ -17,7 +16,6 @@ export default function Settings() {
         <span className="font-semibold text-foreground">{pick("لغة التطبيق", "App language")}</span>
         <LanguagePicker />
       </div>
-      <FreeSpace />
       <Link href="/privacy" className="flex items-center justify-between rounded-xl border border-border bg-card p-4 font-semibold text-foreground">
         {t("سياسة الخصوصية")}
         {ar ? <ChevronLeft className="size-5" /> : <ChevronRight className="size-5" />}

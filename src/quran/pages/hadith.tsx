@@ -1,3 +1,4 @@
+import { fetchMirrored } from "@/quran/lib/mirror";
 import { NoteButton, ShareImageButton } from "@/quran/components/personal-actions";
 import { useLanguage } from "@/quran/components/language-provider";
 import { useState, useEffect } from "react";
@@ -42,7 +43,7 @@ export async function loadHadithBook(url: string, savedOnly = false): Promise<an
   if (savedOnly && isOnlineHadithUrl(url)) throw new Error("hadith book not saved");
   let response: Response | null = null;
   for (let attempt = 0; attempt < 2 && !response?.ok; attempt++) {
-    try { response = await fetch(url); } catch { response = null; }
+    try { response = await fetchMirrored(url); } catch { response = null; }
   }
   if (!response?.ok) throw new Error("hadith book unavailable");
   if (isOnlineHadithUrl(url)) {

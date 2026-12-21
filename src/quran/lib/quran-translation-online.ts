@@ -5,6 +5,7 @@ import type { ExtraLanguage } from "./language";
  * download size. Every surah that was opened, or the whole translation when the user downloads it,
  * is kept on the phone and then works without internet.
  */
+import { mirrorsOf } from "./mirror";
 const BASE = "https://cdn.jsdelivr.net/gh/fawazahmed0/quran-api@1/editions";
 export const TRANSLATION_EDITION: Record<ExtraLanguage, string> = {
   fr: "fra-muhammadhamidul",
@@ -36,6 +37,7 @@ export function translationMirrors(language: ExtraLanguage, surah: number): stri
     `${BASE}/${path}.json`,
     `https://fastly.jsdelivr.net/gh/fawazahmed0/quran-api@1/editions/${path}.min.json`,
     `https://raw.githubusercontent.com/fawazahmed0/quran-api/1/editions/${path}.min.json`,
+    ...mirrorsOf(`${BASE}/${path}.min.json`).slice(1),
   ];
 }
 async function fetchVerses(language: ExtraLanguage, surah: number, signal?: AbortSignal): Promise<string[]> {

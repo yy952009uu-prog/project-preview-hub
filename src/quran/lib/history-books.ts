@@ -1,4 +1,5 @@
 import { Capacitor, CapacitorHttp } from "@capacitor/core";
+import { mirrorsOf } from "./mirror";
 
 /**
  * Sira and history books the Illuminated Book quotes. The books stay online (OpenITI
@@ -71,7 +72,7 @@ export function cleanChapter(raw: string): string {
 const CHAPTER_TIMEOUT_MS = 12000;
 const chapterCache = new Map<string, string>();
 
-async function readRange(url: string, range: string): Promise<Uint8Array | null> {
+async function readRangeAt(url: string, range: string): Promise<Uint8Array | null> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), CHAPTER_TIMEOUT_MS);
   try {
@@ -95,6 +96,15 @@ async function readRange(url: string, range: string): Promise<Uint8Array | null>
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** The original book first, then the owner's own copy of it. */
+async function readRange(url: string, range: string): Promise<Uint8Array | null> {
+  for (const address of mirrorsOf(url)) {
+    const bytes = await readRangeAt(address, range);
+    if (bytes) return bytes;
+  }
+  return null;
 }
 
 /** Text of one chapter, or "" when it cannot be reached. Never throws. */

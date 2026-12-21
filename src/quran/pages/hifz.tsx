@@ -1,13 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { RecitationTrainer } from "@/quran/components/recitation-trainer";
 import { loadHifzReminders, saveHifzReminders, type HifzReminders } from "@/quran/lib/reminders";
 import { toast } from "sonner";
 import { Link as PlanLink, useNavigate, useSearch } from "@tanstack/react-router";
 import { WirdReader } from "@/quran/components/wird-reader";
 import pageStarts from "@/quran/data/mushaf-pages.json";
 import { Link } from "@/quran/wouter-shim";
-import { BookOpen, BookOpenCheck, ChevronLeft, ChevronRight, Eye, EyeOff, Flame, Headphones, RotateCcw, Play, Pause, Bell, Mic, Repeat } from "lucide-react";
-import { BetaNotice } from "@/quran/components/beta-notice";
+import { BookOpen, BookOpenCheck, ChevronLeft, ChevronRight, Eye, EyeOff, Flame, Headphones, RotateCcw, Play, Pause, Bell, Repeat } from "lucide-react";
 import { useLanguage } from "@/quran/components/language-provider";
 import { useSurahList } from "@/quran/hooks/useSurahList";
 import { MUSHAF_PAGES, advancePlan, currentStreak, dayKey, khatmaPagesPerDay, khatmaPortion, memorizedAyahCount, memorizedRanges, memorizedToday, newSegment, reviewPortion, todaysWird, type AyahRange, type HifzPlan } from "@/quran/lib/hifz";
@@ -95,18 +93,6 @@ function Stepper({ value, onChange, min = 1, max = 50, step = 1 }: { value: numb
   );
 }
 
-function TrainerLoader({ surah, from, to, startHidden }: { surah: number; from: number; to: number; startHidden: boolean }) {
-  const { t: tr } = useLanguage();
-  const [ayahs, setAyahs] = useState<{ numberInSurah: number; text: string }[] | null>(null);
-  useEffect(() => {
-    let live = true;
-    void loadAyahs(surah).then((all) => { if (live) setAyahs(all.filter((a) => a.numberInSurah >= from && a.numberInSurah <= to)); });
-    return () => { live = false; };
-  }, [surah, from, to]);
-  if (!ayahs) return null;
-  return ayahs.length ? <RecitationTrainer ayahs={ayahs} startHidden={startHidden} /> : <p role="alert" className="font-sans text-sm text-foreground">{tr("تعذّر تحميل الآيات. حاول مرة أخرى.")}</p>;
-}
-
 export default function Hifz() {
   const { t: tr, dir } = useLanguage();
   const { surahs } = useSurahList();
@@ -121,7 +107,6 @@ export default function Hifz() {
   const [draft, setDraft] = useState<HifzPlan>({ surah: 114, nextAyah: 1, ayahsPerDay: 5, direction: "backward" });
   const [stopAt, setStopAt] = useState<number | null>(null);
   const [rem, setRem] = useState<HifzReminders>({ memorizeEnabled: false, memorizeTime: "06:00", reviewEnabled: false, reviewTime: "20:00" });
-  const [practice, setPractice] = useState<{ surah: number; from: number; to: number } | null>(null);
   const today = dayKey(new Date());
   useEffect(() => { setState(getHifz()); setStats(getStats()); setRem(loadHifzReminders()); }, []);
   const update = (next: HifzState) => { setState(next); saveHifz(next); setStats(getStats()); };
@@ -182,16 +167,14 @@ export default function Hifz() {
     const ok = await saveHifzReminders(next);
     if (!ok && (next.memorizeEnabled || next.reviewEnabled)) toast(tr("التذكيرات تعمل في تطبيق الهاتف بعد السماح بالإشعارات."));
   }
-  // Reading practice opens as its own screen with the portion blurred, so each spoken word appears in order.
-  const practiceOf = (r: { surah: number; from: number; to: number }) => ({ view: "practice" as const, s: r.surah, f: r.from, t: r.to, hide: 1 });
-  useEffect(() => { setPractice(null); setExtra(false); }, [view, search.s, search.f, search.t]);
+  useEffect(() => { setExtra(false); }, [view]);
   const changePlan = () => { if (plan) { setDraft(plan); update({ ...state, plan: null }); } };
 
   const card = "rounded-2xl border border-border bg-card p-4 space-y-3";
   const field = "w-full rounded-xl border border-border bg-background px-3 py-2";
   const taskRow = "grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-xl bg-muted/50 px-3 py-2.5 text-start text-sm";
   const pct = Math.min(100, (memorizedAyahs / 6236) * 100);
-  const titles = { memorize: "الحفظ", review: "المراجعة", practice: "تجربة القراءة", read: search.k === "k" ? "ورد الختمة" : "ورد المراجعة" } as const;
+  const titles = { memorize: "الحفظ", review: "المراجعة", read: search.k === "k" ? "ورد الختمة" : "ورد المراجعة" } as const;
   const openBtn = "flex w-full items-center justify-center gap-2 rounded-xl bg-primary py-3 font-sans font-semibold text-primary-foreground";
   const Arrow = dir === "rtl" ? ChevronLeft : ChevronRight;
   const tile = "grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-2xl border border-border bg-card p-4 font-sans transition hover:border-primary";
@@ -235,14 +218,6 @@ export default function Hifz() {
             </span>
             <Arrow className="h-5 w-5 text-muted-foreground" />
           </PlanLink>
-          <PlanLink to="/hifz" search={{ view: "practice" }} className={tile} data-testid="task-practice">
-            <span className={tileIcon}><Mic className="h-5 w-5" /></span>
-            <span className="min-w-0">
-              <span className="block font-semibold text-foreground">{tr("تجربة القراءة")}</span>
-              <span className="block truncate text-xs text-muted-foreground">{tr("اقرأ بصوتك وتحقق من حفظك")}</span>
-            </span>
-            <Arrow className="h-5 w-5 text-muted-foreground" />
-          </PlanLink>
         </nav>
       )}
 
@@ -281,11 +256,10 @@ export default function Hifz() {
           <h2 className="font-serif text-xl text-primary">{tr(done ? "الورد التالي" : "ورد الحفظ")}: {nameOf(wird.surah)} ({wird.from}–{wird.to})</h2>
           <p className="font-sans text-xs leading-6 text-muted-foreground">{tr("استمع للآيات وكررها، ثم أخفِها وسمّع من حفظك، ثم سجّل ما حفظته.")}</p>
           <AyahPlayer surah={wird.surah} from={wird.from} to={wird.to} />
-          <div className="grid grid-cols-2 gap-2 font-sans text-sm">
+          <div className="grid gap-2 font-sans text-sm">
             <button onClick={() => setHidden((h) => !h)} className="flex items-center justify-center gap-1.5 rounded-xl border border-border px-2 py-2.5" data-testid="button-hide-ayahs">
               {hidden ? <Eye className="h-4 w-4 shrink-0" /> : <EyeOff className="h-4 w-4 shrink-0" />}{hidden ? tr("إظهار الآيات") : tr("إخفاء الآيات للاختبار")}
             </button>
-            <PlanLink to="/hifz" search={practiceOf(wird)} className="flex items-center justify-center gap-1.5 rounded-xl border border-primary px-2 py-2.5 text-primary" data-testid="link-recite-wird"><Mic className="h-4 w-4 shrink-0" />{tr("سمّع الورد بصوتك")}</PlanLink>
           </div>
           {hidden && <p className="font-sans text-xs text-muted-foreground">{tr("سمّع الآية ثم اضغط عليها لتتأكد.")}</p>}
           <AyahBlock surah={wird.surah} from={wird.from} to={wird.to} hidden={hidden} />
@@ -375,35 +349,6 @@ export default function Hifz() {
           </section>
         );
       })()}
-
-      {view === "practice" && (
-        <section className={card}>
-          <BetaNotice />
-          {(() => {
-            const given = search.s ? { surah: search.s, from: search.f ?? 1, to: Math.max(search.t ?? search.f ?? 1, search.f ?? 1) } : null;
-            const r = practice ?? given ?? wird ?? { surah: 1, from: 1, to: 7 };
-            const len = lengthOf(r.surah) || r.to;
-            return (
-              <>
-                <h2 className="font-serif text-xl text-primary" data-testid="practice-range">{nameOf(r.surah)} ({r.from}–{r.to})</h2>
-                <details className="rounded-xl border border-border px-3 py-2 font-sans text-sm" open={!given}>
-                <summary className="cursor-pointer text-muted-foreground">{tr("تغيير المقطع")}</summary>
-                <div className="mt-2 grid grid-cols-2 gap-2 font-sans text-sm">
-                  <select value={r.surah} onChange={(e) => { const n = Number(e.target.value); setPractice({ surah: n, from: 1, to: Math.min(lengthOf(n) || 5, 5) }); }} className="col-span-2 rounded-xl border border-border bg-background px-2 py-2">
-                    {surahs.map((s) => <option key={s.number} value={s.number}>{s.number}. {s.name}</option>)}
-                  </select>
-                  <label className="text-xs text-muted-foreground">{tr("من آية")}
-                    <input type="number" inputMode="numeric" min={1} max={len} value={r.from} onChange={(e) => { const f = Math.min(len, Math.max(1, Number(e.target.value) || 1)); setPractice({ surah: r.surah, from: f, to: Math.min(len, Math.max(f, r.to)) }); }} className="w-full rounded-xl border border-border bg-background px-2 py-1.5 text-sm text-foreground" /></label>
-                  <label className="text-xs text-muted-foreground">{tr("إلى آية")}
-                    <input type="number" inputMode="numeric" min={r.from} max={len} value={r.to} onChange={(e) => setPractice({ surah: r.surah, from: r.from, to: Math.min(len, Math.max(r.from, Number(e.target.value) || r.from)) })} className="w-full rounded-xl border border-border bg-background px-2 py-1.5 text-sm text-foreground" /></label>
-                </div>
-                </details>
-                <TrainerLoader key={`${r.surah}:${r.from}-${r.to}`} surah={r.surah} from={r.from} to={r.to} startHidden={!!search.hide} />
-              </>
-            );
-          })()}
-        </section>
-      )}
 
       {!view && (<>
       <section className={`${card} font-sans`} aria-label={tr("إحصاءاتي")}>

@@ -2,6 +2,7 @@ import { questionLanguage, type AppLanguage } from "./language";
 import { readHadithList } from "./hadith-list";
 import { localizeReference } from "./localized-content";
 import { TOPICS } from "./illuminated-topics";
+import { mirrorsOf } from "./mirror";
 import { understandQuestion, type QuestionKind } from "./illuminated-question";
 import { findHistoryPassages, loadHistoryChapters, readHistoryChapter, type HistoryBook, type HistoryChapter } from "./history-books";
 export type CorpusEntry = { id: string; label: string; text: string };
@@ -248,6 +249,7 @@ export const REFERENCE_BOOKS = [
 const TAFSIR_MIRRORS = [
   "https://cdn.jsdelivr.net/gh/spa5k/tafsir_api@main/tafsir",
   "https://fastly.jsdelivr.net/gh/spa5k/tafsir_api@main/tafsir",
+  ...mirrorsOf("https://cdn.jsdelivr.net/gh/spa5k/tafsir_api@main/tafsir").slice(1),
 ];
 const REFERENCE_TIMEOUT_MS = 12000;
 const referenceCache = new Map<string, string>();
@@ -469,6 +471,7 @@ const SUNAN_BOOKS = [
 const SUNAN_MIRRORS = [
   "https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1/editions",
   "https://fastly.jsdelivr.net/gh/fawazahmed0/hadith-api@1/editions",
+  ...mirrorsOf("https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1/editions").slice(1),
 ];
 const SUNAN_CACHE = "illuminated-sunan-v1";
 const GRADES: Record<string, string> = { Sahih: "صحيح", Hasan: "حسن", "Hasan Sahih": "حسن صحيح" };

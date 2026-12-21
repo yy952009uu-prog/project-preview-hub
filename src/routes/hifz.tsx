@@ -1,20 +1,16 @@
 import { createFileRoute } from "@tanstack/react-router";
 import Hifz from "@/quran/pages/hifz";
 
-/** Which screen of the plan is open, and the portion handed to reading practice. */
-export type HifzSearch = { view?: "memorize" | "review" | "practice" | "read"; k?: "m" | "k"; s?: number; f?: number; t?: number; hide?: number };
+/** Which screen of the plan is open. */
+export type HifzSearch = { view?: "memorize" | "review" | "read"; k?: "m" | "k" };
 
 export const Route = createFileRoute("/hifz")({
   validateSearch: (search: Record<string, unknown>): HifzSearch => {
     const out: HifzSearch = {};
     const view = search["view"];
-    if (view === "memorize" || view === "review" || view === "practice" || view === "read") out.view = view;
+    if (view === "memorize" || view === "review" || view === "read") out.view = view;
     const k = search["k"];
     if (k === "m" || k === "k") out.k = k;
-    for (const key of ["s", "f", "t", "hide"] as const) {
-      const n = Number(search[key]);
-      if (Number.isInteger(n) && n > 0) out[key] = n;
-    }
     return out;
   },
   head: () => ({

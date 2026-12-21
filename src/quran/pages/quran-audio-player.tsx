@@ -5,7 +5,6 @@ import { ChevronRight, Play, Pause, RotateCcw, RotateCw, SkipBack, SkipForward, 
 import { useSurahList } from "@/quran/hooks/useSurahList";
 import { useFavorites } from "@/quran/hooks/useFavorites";
 import { Skeleton } from "@/quran/components/ui/skeleton";
-import { OfflineDownloadButton } from "@/quran/components/offline-download-button";
 import { getCachedAudioObjectUrl, getLocalMurattalUrl, isMurattalAvailable, isSplitMurattal } from "@/quran/lib/offline-audio";
 import { RECITATION_PACK_EVENT } from "@/quran/lib/recitation-assets";
 import { getAyahMurattalUrl } from "@/quran/lib/quran-search";
@@ -350,7 +349,6 @@ export default function QuranAudioPlayer() {
         </div>
         {/* favourite */}
         <div className="flex items-center gap-2">
-          <OfflineDownloadButton type="murattal" number={number} showLabel />
           <button
             onClick={() => toggle(number)}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border transition-all text-sm font-sans ${
