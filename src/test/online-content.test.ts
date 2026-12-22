@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { hadithBookUrl, isBundledHadithBook } from "@/quran/lib/hadith-list";
+import { hadithBookUrl, isBundledHadithBook, isBundledHadithEdition } from "@/quran/lib/hadith-list";
 import { pickTafsir } from "@/quran/lib/tafsir-online";
 
 describe("hadith books: half inside the app, half online", () => {
@@ -14,6 +14,15 @@ describe("hadith books: half inside the app, half online", () => {
         expect(existsSync(path.resolve(process.cwd(), "public" + url))).toBe(true);
       }
     }
+  });
+
+  it("reads the same books in the other languages from the internet and no longer ships them", () => {
+    for (const language of ["fr", "ru", "id"] as const) {
+      const url = hadithBookUrl("ara-bukhari", language);
+      expect(url).toMatch(/^https:\/\/.+\/(fra|rus|ind)-bukhari\.json$/);
+      expect(isBundledHadithEdition("ara-bukhari", language)).toBe(false);
+    }
+    for (const file of ["fra-bukhari", "rus-muslim", "ind-bukhari", "fra-nawawi"]) expect(existsSync(path.resolve(process.cwd(), `public/data/hadith/${file}.json`))).toBe(false);
   });
 
   it("reads Abu Dawud and Tirmidhi from the internet and no longer ships them", () => {
